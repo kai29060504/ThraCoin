@@ -73,7 +73,7 @@ export function Select({
   return (
     <label className="block text-sm font-medium">
       {label}
-      <select className={control} defaultValue="" {...props}>
+      <select className={control} defaultValue={props.value === undefined ? "" : undefined} {...props}>
         <option value="" disabled>
           Choose…
         </option>

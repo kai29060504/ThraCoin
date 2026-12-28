@@ -122,8 +122,7 @@ Never commit `.env.local` or share it in a chat. Git already ignores it.
 ## Use the Sepolia test network
 
 You do not need this to work on the website. The project already has a contract on Sepolia:
-`0xd30A89Cb94A234354077F103022b6000EC2229c1`. That is version 3, which has no refunds or refused
-claims, so the website hides them there. It accepts donations and payments only from a website
+`0xD98A9e7D1FebE5B8e0642769d6C48Af0cbBC5c31`. It accepts donations and payments only from a website
 that has the project owner's approval key, and each computer has its own database. So use the local
 setup above, unless you want to deploy a contract of your own.
 
@@ -157,7 +156,7 @@ restart the website. Keep it safe, because it holds your keys.
 
 | Folder | Contents |
 | --- | --- |
-| `contracts/contracts` | The smart contract. `ThraCoinV4.sol` is the newest. V3 is still on Sepolia. |
+| `contracts/contracts` | The smart contract. `ThraCoinV4.sol` is the one in use. |
 | `.github/workflows` | The checks that GitHub runs |
 | `contracts/test` | Contract tests |
 | `contracts/scripts` | The local test blockchain |
