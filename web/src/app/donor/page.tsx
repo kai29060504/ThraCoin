@@ -13,6 +13,7 @@ import { ActionForm } from "@/components/action-form";
 import { ActivityList } from "@/components/activity";
 import { FilterGrid } from "@/components/filter-grid";
 import { ItemPhoto } from "@/components/item-photo";
+import logo from "@/components/logo.png";
 import { AutoRefresh, CopyButton, Counter } from "@/components/live";
 import { Tabs } from "@/components/tabs";
 import {
@@ -88,8 +89,8 @@ async function Dashboard() {
         <section className="relative animate-rise overflow-hidden rounded-2xl bg-blood-700 p-6 text-white shadow-lg sm:p-8 lg:col-span-3">
           <svg viewBox="0 0 200 200" aria-hidden="true" className="absolute -top-12 -right-14 size-44 sm:top-auto sm:-right-10 sm:-bottom-16 sm:size-72">
             <circle cx="100" cy="100" r="96" fill="var(--color-blood-800)" />
-            <circle cx="100" cy="100" r="66" fill="var(--color-coin)" />
-            <path d="M75 78h50M100 78v52" stroke="var(--color-blood-800)" strokeWidth="13" strokeLinecap="round" />
+            <circle cx="100" cy="100" r="68" fill="white" />
+            <image href={logo.src} x="38" y="38" width="124" height="124" />
           </svg>
           <div className="relative">
             <h2 className="text-blood-100">Your ThraCoin</h2>

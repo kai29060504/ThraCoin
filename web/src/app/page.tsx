@@ -3,6 +3,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { Compatibility } from "@/components/compatibility";
 import { Icon, type IconName } from "@/components/icons";
+import logo from "@/components/logo.png";
 import { getDb } from "@/lib/db";
 import { WAIT_DAYS } from "@/lib/eligibility";
 import { publicTotals } from "@/lib/organizations";
@@ -255,7 +256,7 @@ async function Totals() {
   );
 }
 
-/** A drop of blood that becomes a coin. */
+/** A drop of blood holding the ThraCoin logo. */
 function Drop() {
   return (
     <svg viewBox="0 0 480 440" aria-hidden="true" className="mx-auto w-full max-w-lg self-end">
@@ -284,11 +285,9 @@ function Drop() {
         <path d="M240 20c60 70 144 190 144 260a144 144 0 0 1-100 137c40-60 30-220-44-397Z" fill="var(--color-blood-950)" opacity="0.14" />
       </g>
       <path d="M140 268c2-30 18-66 36-96" stroke="white" strokeWidth="13" strokeLinecap="round" fill="none" opacity="0.75" />
-      <ellipse cx="246" cy="306" rx="72" ry="72" fill="#c98612" />
-      <circle cx="240" cy="300" r="72" fill="var(--color-coin)" />
-      <circle cx="240" cy="300" r="57" fill="none" stroke="#e09a1f" strokeWidth="5" />
-      <path d="M212 280h56M240 280v48" stroke="var(--color-blood-800)" strokeWidth="13" strokeLinecap="round" />
-      <path d="M187 281a57 57 0 0 1 30-33" stroke="white" strokeWidth="6" strokeLinecap="round" fill="none" />
+      <circle cx="246" cy="307" r="76" fill="var(--color-blood-950)" opacity="0.35" />
+      <circle cx="240" cy="300" r="76" fill="white" />
+      <image href={logo.src} x="170" y="230" width="140" height="140" />
     </svg>
   );
 }
