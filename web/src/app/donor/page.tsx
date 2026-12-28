@@ -2,7 +2,9 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import {
   answerAlertAction,
+  bookVisitAction,
   cancelOrderAction,
+  cancelVisitAction,
   confirmDonationAction,
   disputeDonationAction,
   offerDonationAction,
@@ -14,6 +16,7 @@ import { ActivityList } from "@/components/activity";
 import { FilterGrid } from "@/components/filter-grid";
 import { ItemPhoto } from "@/components/item-photo";
 import logo from "@/components/logo.png";
+import { VisitPicker } from "@/components/visit-picker";
 import { AutoRefresh, CopyButton, Counter } from "@/components/live";
 import { Tabs } from "@/components/tabs";
 import {
@@ -29,14 +32,16 @@ import {
 } from "@/components/ui";
 import { listActivity } from "@/lib/activity";
 import { URGENCY } from "@/lib/blood-groups";
-import { coinBalance, rewardState } from "@/lib/chain";
+import { coinBalance, hasRefunds, isRefunded, rewardState } from "@/lib/chain";
 import { getDb } from "@/lib/db";
-import { currentDeferral, listOwnDonations, offeredHospital, waitingUntil } from "@/lib/donors";
+import { currentDeferral, listOwnDonations, ownOffer, waitingUntil } from "@/lib/donors";
 import { WAIT_DAYS } from "@/lib/eligibility";
 import { listDonorAlerts } from "@/lib/find-blood";
 import { listOrganizations } from "@/lib/organizations";
-import { listOrders, listShopItems, stockLabel } from "@/lib/shop";
+import { getTranslator } from "@/lib/server-language";
+import { listOrders, listShopItems, stockLabel, syncRefunds } from "@/lib/shop";
 import { requireRole } from "@/lib/viewer";
+import { freeVisits } from "@/lib/visits";
 
 export const metadata: Metadata = { title: "Donor | ThraCoin" };
 
@@ -50,20 +55,24 @@ export default function DonorPage() {
 
 async function Dashboard() {
   const { donor, wallet } = await requireRole("donor");
+  const t = await getTranslator();
   const db = await getDb();
-  const [balance, waiting, deferral, offered, donations, hospitals, alerts, items, orders, activity] =
+  await syncRefunds(db, { donorId: donor.id }, isRefunded);
+  const [balance, waiting, deferral, offer, donations, hospitals, alerts, items, orders, activity, refunds] =
     await Promise.all([
     coinBalance(wallet),
     waitingUntil(db, donor),
     currentDeferral(db, donor.id),
-    offeredHospital(db, donor.id),
+    ownOffer(db, donor.id),
     listOwnDonations(db, donor.id),
     listOrganizations(db, "hospital"),
     listDonorAlerts(db, donor),
     listShopItems(db),
     listOrders(db, { donorId: donor.id }),
     listActivity(db, wallet),
+    hasRefunds(),
   ]);
+  const visits = offer && !waiting && !deferral ? await freeVisits(db, offer.hospitalId) : [];
   const hospitalOptions = hospitals.map(({ id, name, city }) => (
     <option key={id} value={id}>{name}, {city}</option>
   ));
@@ -93,16 +102,16 @@ async function Dashboard() {
             <image href={logo.src} x="38" y="38" width="124" height="124" />
           </svg>
           <div className="relative">
-            <h2 className="text-blood-100">Your ThraCoin</h2>
+            <h2 className="text-blood-100">{t("Your ThraCoin")}</h2>
             <p className="mt-1 text-5xl font-semibold tracking-tight tabular-nums">
               <Counter value={balance} unit=" THRA" />
             </p>
-            <p className="mt-8 text-sm text-blood-100">Your shop code</p>
+            <p className="mt-8 text-sm text-blood-100">{t("Your shop code")}</p>
             <p className="mt-1 flex items-center gap-4">
               <strong className="text-2xl tracking-widest tabular-nums">{donor.shopCode}</strong>
               <CopyButton text={donor.shopCode} label="Copy your shop code" />
             </p>
-            <p className="mt-2 max-w-64 text-sm text-blood-100">Show it at a store to pay with your coins.</p>
+            <p className="mt-2 max-w-64 text-sm text-blood-100">{t("Show it at a store to pay with your coins.")}</p>
           </div>
         </section>
 
@@ -175,7 +184,7 @@ async function Dashboard() {
                   className="grid gap-4"
                 >
                   {!hospital && (
-                    <Select label="Hospital" name="hospitalId" required>
+                    <Select label={t("Hospital")} name="hospitalId" required>
                       {hospitalOptions}
                     </Select>
                   )}
@@ -198,8 +207,8 @@ async function Dashboard() {
           </div>
           <p className="text-3xl font-semibold">{order.total} THRA</p>
           <div className="flex items-start gap-2">
-            <ActionForm action={payOrderAction.bind(null, order.id)} submitLabel="Pay now" className="" />
-            <ActionForm action={cancelOrderAction.bind(null, order.id)} submitLabel="Cancel" className="" quiet />
+            <ActionForm action={payOrderAction.bind(null, order.id)} submitLabel={t("Pay now")} className="" />
+            <ActionForm action={cancelOrderAction.bind(null, order.id)} submitLabel={t("Cancel")} className="" quiet />
           </div>
         </section>
       ))}
@@ -208,11 +217,15 @@ async function Dashboard() {
         tabs={[
           {
             id: "items",
-            label: "Medical items",
+            label: t("Medical items"),
             content: (
       <Section
-        title="What you can get with ThraCoin"
-        detail="To get an item, visit the store that has it. Some medicines need a prescription, which the store must check. Payments in ThraCoin can’t be refunded in the app."
+        title={t("What you can get with ThraCoin")}
+        detail={`To get an item, visit the store that has it. Some medicines need a prescription, which the store must check. ${
+          refunds
+            ? "If a store can’t give you an item you paid for, it can refund your coins."
+            : "Payments in ThraCoin can’t be refunded in the app."
+        }`}
       >
         {items.length === 0 ? (
           <Empty>No store has added items yet.</Empty>
@@ -250,14 +263,40 @@ async function Dashboard() {
           },
           {
             id: "donate",
-            label: "Donate",
+            label: t("Donate"),
             content: (
               <>
-        <Section title="Donate blood">
-          {offered && (
-            <p className="mb-4">
-              You offered to donate at <strong>{offered}</strong>. Its staff can see your phone number.
-            </p>
+        <Section title={t("Donate blood")}>
+          {offer && (
+            <div className="mb-6">
+              <p>
+                You offered to donate at <strong>{offer.hospital}</strong>. Its staff can see your phone number.
+              </p>
+              {offer.visitAt && (
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-blood-50 p-5">
+                  <p className="text-lg font-semibold">Your visit: {offer.visitAt}</p>
+                  <ActionForm action={cancelVisitAction} submitLabel={t("Cancel visit")} className="" quiet />
+                </div>
+              )}
+              {visits.length > 0 ? (
+                <details className="mt-4" open={!offer.visitAt}>
+                  <summary className="font-medium text-blood-700">
+                    {t(offer.visitAt ? "Change the time" : "Book a time")}
+                  </summary>
+                  <ActionForm
+                    action={bookVisitAction}
+                    submitLabel={t(offer.visitAt ? "Change visit" : "Book visit")}
+                    className="mt-4 grid gap-4 sm:grid-cols-2"
+                  >
+                    <VisitPicker visits={visits} />
+                  </ActionForm>
+                </details>
+              ) : (
+                !waiting && !deferral && !offer.visitAt && (
+                  <p className="mt-2 text-stone-600">There are no times to book online. The staff will call you.</p>
+                )
+              )}
+            </div>
           )}
           {deferred ? (
             <p>{deferred}</p>
@@ -266,15 +305,15 @@ async function Dashboard() {
           ) : (
             <ActionForm
               action={offerDonationAction}
-              submitLabel={offered ? "Change hospital" : "Offer to donate"}
+              submitLabel={t(offer ? "Change hospital" : "Offer to donate")}
             >
-              <Select label="Hospital" name="hospitalId" required>
+              <Select label={t("Hospital")} name="hospitalId" required>
                 {hospitalOptions}
               </Select>
             </ActionForm>
           )}
         </Section>
-      <Section title="Your donations">
+      <Section title={t("Your donations")}>
         {donations.length === 0 ? (
           <Empty>None yet. Your first donation will appear here.</Empty>
         ) : (
@@ -294,7 +333,7 @@ async function Dashboard() {
                   {disputed ? (
                     "–"
                   ) : rewards[i] === "confirmed" ? (
-                    <Badge tone="good">Received</Badge>
+                    <Badge tone="good">{t("Received")}</Badge>
                   ) : rewards[i] === "pending" ? (
                     <Badge tone="wait">Confirm it above</Badge>
                   ) : (
@@ -320,13 +359,13 @@ async function Dashboard() {
           },
           {
             id: "purchases",
-            label: "Purchases",
+            label: t("Purchases"),
             content: (
-              <Section title="Your purchases">
+              <Section title={t("Your purchases")}>
                 {orders.length === 0 ? (
                   <Empty>None yet. Visit a store and show your shop code.</Empty>
                 ) : (
-                  <Table headings={["Order", "Item", "Store", "Total", "Date", "Status"]}>
+                  <Table headings={["Order", "Item", "Store", "Total", "Date", "Status"].map(t)}>
                     {orders.map((order) => (
                       <tr key={order.id}>
                         <td>#{order.id}</td>
@@ -335,9 +374,10 @@ async function Dashboard() {
                         <td className="whitespace-nowrap">{order.total} THRA</td>
                         <td className="whitespace-nowrap">{order.orderedOn}</td>
                         <td>
-                          {order.status === "collected" && <Badge tone="plain">Received</Badge>}
-                          {order.status === "paid" && <Badge tone="good">Paid</Badge>}
-                          {order.status === "pending" && <Badge tone="wait">Not paid</Badge>}
+                          {order.status === "collected" && <Badge tone="plain">{t("Received")}</Badge>}
+                          {order.status === "refunded" && <Badge tone="plain">{t("Refunded")}</Badge>}
+                          {order.status === "paid" && <Badge tone="good">{t("Paid")}</Badge>}
+                          {order.status === "pending" && <Badge tone="wait">{t("Not paid")}</Badge>}
                         </td>
                       </tr>
                     ))}
@@ -348,17 +388,17 @@ async function Dashboard() {
           },
           {
             id: "details",
-            label: "My details",
+            label: t("My details"),
             content: (
-              <Section title="Edit my details">
-                <ActionForm action={updateDonorAction} submitLabel="Save">
+              <Section title={t("Edit my details")}>
+                <ActionForm action={updateDonorAction} submitLabel={t("Save")}>
                   {/* The key shows the new details once they are saved. */}
                   <div
                     key={[donor.phone, donor.city, donor.email, donor.bloodGroup].join("|")}
                     className="contents"
                   >
-                    <Field label="Phone number" name="phone" type="tel" required maxLength={20} defaultValue={donor.phone ?? ""} />
-                    <Field label="City" name="city" required maxLength={100} defaultValue={donor.city ?? ""} />
+                    <Field label={t("Phone number")} name="phone" type="tel" required maxLength={20} defaultValue={donor.phone ?? ""} />
+                    <Field label={t("City")} name="city" required maxLength={100} defaultValue={donor.city ?? ""} />
                     <Field label="Email for blood alerts (optional)" name="email" type="email" maxLength={200} defaultValue={donor.email ?? ""} />
                     {donations.length === 0 && (
                       <BloodGroupField

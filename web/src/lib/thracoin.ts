@@ -25,6 +25,12 @@ export const THRACOIN_ABI = [
   "function donations(bytes32) view returns (address hospital, address donor, uint64 timestamp, uint64 previousAt, bool confirmed, uint256 reward)",
   "function movedTo(address) view returns (address)",
   "function paidSales(bytes32) view returns (bool)",
+  // From version 4 of the contract. See hasRefunds in chain.ts.
+  "function sales(bytes32) view returns (address donor, address store, uint256 amount)",
+  "function refusedClaims(uint256) view returns (bool)",
+  "function refund(bytes32)",
+  "function refuseClaim(uint256)",
+  "error SaleNotRefundable(bytes32)",
   "function claimCount() view returns (uint256)",
   "function claims(uint256) view returns (address store, uint256 amount, bool paid)",
   "function addHospital(address)",
@@ -63,12 +69,14 @@ const METHODS = [
   "removeStore",
   "mintToHospital",
   "markClaimPaid",
+  "refuseClaim",
   "recordDonation",
   "confirmDonation",
   "cancelDonation",
   "redeem",
   "moveWallet",
   "claimReimbursement",
+  "refund",
 ] as const;
 export type Method = (typeof METHODS)[number];
 export const isMethod = (name: string): name is Method => METHODS.some((known) => known === name);
@@ -103,6 +111,10 @@ export function describe(
       return { title: "Give coins to a hospital", detail: `${args[1]} THRA to ${to(args[0])}` };
     case "markClaimPaid":
       return { title: "Mark a claim as paid", detail: `Claim #${args[0]}` };
+    case "refuseClaim":
+      return { title: "Refuse a claim", detail: `Claim #${args[0]}` };
+    case "refund":
+      return { title: "Refund a donor", detail: "The donor gets the ThraCoin back" };
     case "recordDonation":
       return { title: "Reward a donor", detail: `Donation by ${to(args[1])}` };
     case "confirmDonation":

@@ -20,11 +20,12 @@ import {
   currentBlock,
   findPayments,
   findProblem,
+  isRefunded,
   movedTo,
   rewardState,
 } from "@/lib/chain";
 import { syncClaims } from "@/lib/chain-claims";
-import { claimNotSent, prepareClaim, startSendingClaim } from "@/lib/claims";
+import { claimNotSent, prepareClaim, saveRefusalReason, startSendingClaim } from "@/lib/claims";
 import { saveMessage } from "@/lib/contact";
 import { getDb, type Db } from "@/lib/db";
 import {
@@ -61,10 +62,12 @@ import {
   addStock,
   cancelOrder,
   editProduct,
+  finishRefund,
   getPayable,
   handOver,
   removeProduct,
   settleOrder,
+  startRefund,
   startSale,
   takeStock,
   type Payable,
@@ -72,8 +75,9 @@ import {
 import { findShortages, SOON_DAYS } from "@/lib/shortages";
 import { PendingError, readAction, relay } from "@/lib/relayer";
 import { cancelTransfer, receiveBag, sendBag } from "@/lib/transfers";
+import { bookVisit, cancelVisit, setVisitHours } from "@/lib/visits";
 import type { SignedAction } from "@/lib/session";
-import type { Tx } from "@/lib/thracoin";
+import { shortAddress, type Tx } from "@/lib/thracoin";
 import { getViewer, HOME, identify, SESSION_COOKIE, type Viewer } from "@/lib/viewer";
 
 /**
@@ -351,6 +355,23 @@ export async function markClaimPaidAction(claimId: number): Promise<Result> {
   });
 }
 
+/** The reason is only for the store and the ministry, so it stays off the blockchain. */
+export async function refuseClaimAction(claimId: number, form: FormData): Promise<Result> {
+  return run(async (db) => {
+    const { wallet: from } = await as("admin");
+    const id = wholeNumber(String(claimId), "Claim");
+    const claim = (await syncClaims(db)).find((known) => known.id === id);
+    if (!claim || claim.paid || claim.refused) {
+      throw new InputError("This claim was already paid or refused.");
+    }
+    await saveRefusalReason(db, id, field(form, "reason"));
+    return {
+      tx: { from, method: "refuseClaim", args: [id] },
+      message: "Refused. The store can see your reason.",
+    };
+  });
+}
+
 /**
  * Moves a donor who lost their wallet: first on the blockchain, then, when the form runs this
  * again, in our records.
@@ -485,6 +506,19 @@ export async function removeOfferAction(donorId: number): Promise<Result> {
     const { org } = await as("hospital");
     await removeOffer(db, org.id, wholeNumber(String(donorId), "Donor"));
     return { message: "Removed from your list." };
+  });
+}
+
+export async function visitHoursAction(form: FormData): Promise<Result> {
+  return run(async (db) => {
+    const { org } = await as("hospital");
+    await setVisitHours(db, org.id, {
+      days: form.getAll("days").map(String),
+      from: field(form, "from"),
+      to: field(form, "to"),
+      places: field(form, "places"),
+    });
+    return { message: "Saved. Visits that are already booked stay as they are." };
   });
 }
 
@@ -669,6 +703,23 @@ export async function offerDonationAction(form: FormData): Promise<Result> {
   });
 }
 
+export async function bookVisitAction(form: FormData): Promise<Result> {
+  return run(async (db) => {
+    const { donor } = await as("donor");
+    const [day, time] = [field(form, "day"), field(form, "time")];
+    await bookVisit(db, donor, day, time);
+    return { message: `Booked for ${day} at ${time}.` };
+  });
+}
+
+export async function cancelVisitAction(): Promise<Result> {
+  return run(async (db) => {
+    const { donor } = await as("donor");
+    await cancelVisit(db, donor.id);
+    return { message: "Visit cancelled. The hospital can still call you." };
+  });
+}
+
 async function payTx(from: string, order: Payable): Promise<Tx> {
   const { saleId, storeWallet: store, total: amount } = order;
   const { deadline, signature } = await approveSale(
@@ -823,7 +874,38 @@ export async function removeProductAction(id: number): Promise<Result> {
 export async function handOverAction(orderId: number): Promise<Result> {
   return run(async (db) => {
     const { org } = await as("store");
-    await handOver(db, org.id, wholeNumber(String(orderId), "Order"));
+    const id = wholeNumber(String(orderId), "Order");
+    const { saleId } = await getPayable(db, id, { storeId: org.id });
+    if (await isRefunded(saleId)) {
+      await finishRefund(db, id);
+      throw new InputError("This sale was refunded. Do not hand over the items.");
+    }
+    await handOver(db, org.id, id);
     return { message: "Handed over." };
+  });
+}
+
+/** Gives the coins back on the blockchain, then, when the form runs this again, updates the sale. */
+export async function refundOrderAction(orderId: number, form: FormData): Promise<Result> {
+  return run(async (db) => {
+    const { org, wallet: from } = await as("store");
+    const id = wholeNumber(String(orderId), "Order");
+    const { saleId, total, donorWallet } = await getPayable(db, id, { storeId: org.id });
+    const message = `Refunded ${total} THRA to the donor.`;
+    if (await isRefunded(saleId)) {
+      await finishRefund(db, id);
+      return { message };
+    }
+    await startRefund(db, org.id, id, field(form, "items") === "stock");
+    return {
+      tx: {
+        from,
+        method: "refund",
+        args: [saleId],
+        about: `Order #${id}, ${total} THRA to ${shortAddress(donorWallet)}`,
+      },
+      runAgain: true,
+      message,
+    };
   });
 }

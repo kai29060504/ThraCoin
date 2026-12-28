@@ -5,12 +5,14 @@ import { useState } from "react";
 import { finishSignInAction, signOutAction, startSignInAction } from "@/app/actions";
 import { useFeedback } from "@/components/feedback";
 import { Spinner } from "@/components/icons";
+import { useTranslator } from "@/components/language";
 import { buttonStyle } from "@/components/ui";
 import { connect, createKey, deletePass, savePass, signSession, WalletError } from "@/lib/wallet";
 
 /** The only place that opens the wallet app. */
 export function ConnectWallet() {
   const router = useRouter();
+  const t = useTranslator();
   const { toast } = useFeedback();
   const [busy, setBusy] = useState(false);
 
@@ -38,12 +40,13 @@ export function ConnectWallet() {
   return (
     <button type="button" onClick={signIn} disabled={busy} className={buttonStyle}>
       {busy && <Spinner />}
-      {busy ? "Check your wallet…" : "Connect wallet"}
+      {t(busy ? "Check your wallet…" : "Connect wallet")}
     </button>
   );
 }
 
 export function SignOut() {
+  const t = useTranslator();
   const router = useRouter();
   return (
     <button
@@ -55,7 +58,7 @@ export function SignOut() {
         router.push("/");
       }}
     >
-      Sign out
+      {t("Sign out")}
     </button>
   );
 }

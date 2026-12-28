@@ -6,6 +6,7 @@ import { ActionForm } from "@/components/action-form";
 import { BloodGroupField, Field, Loading, PageTitle, Section, Select } from "@/components/ui";
 import { ConnectWallet } from "@/components/wallet-buttons";
 import { getDb } from "@/lib/db";
+import { getTranslator } from "@/lib/server-language";
 import { listOrganizations } from "@/lib/organizations";
 import { getViewer } from "@/lib/viewer";
 
@@ -18,17 +19,18 @@ const NEXT = [
   "Confirm the donation on your page to receive your ThraCoin.",
 ];
 
-export default function DonatePage() {
+export default async function DonatePage() {
+  const t = await getTranslator();
   return (
     <>
-      <PageTitle title="Donate blood" detail="One donation can help more than one person." />
+      <PageTitle title={t("Donate blood")} detail="One donation can help more than one person." />
       <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-3">
         <div className="grid min-w-0 gap-6 lg:col-span-2">
           <Suspense fallback={<Loading />}>
             <Registration />
           </Suspense>
         </div>
-        <Section title="What happens next">
+        <Section title={t("What happens next")}>
           <ol className="grid gap-4 text-sm text-stone-700">
             {NEXT.map((text, i) => (
               <li key={text} className="flex gap-3">
@@ -46,10 +48,10 @@ export default function DonatePage() {
 }
 
 async function Registration() {
-  const viewer = await getViewer();
+  const [viewer, t] = await Promise.all([getViewer(), getTranslator()]);
   if (!viewer) {
     return (
-      <Section title="First, connect your wallet">
+      <Section title={t("First, connect your wallet")}>
         <p className="mb-4 text-stone-700">
           Your wallet is where you receive ThraCoin. Connecting is free, and you do it once: after
           that, you confirm everything here on the website.
@@ -72,18 +74,18 @@ async function Registration() {
 
   const hospitals = await listOrganizations(await getDb(), "hospital");
   return (
-    <Section title="Your details" detail="Only the hospital you choose sees them.">
-      <ActionForm action={registerDonorAction} submitLabel="Offer to donate">
-        <Field label="Full name" name="name" required maxLength={100} />
-        <Field label="Phone number" name="phone" type="tel" required maxLength={20} />
-        <Field label="City" name="city" required maxLength={100} />
+    <Section title={t("Your details")} detail="Only the hospital you choose sees them.">
+      <ActionForm action={registerDonorAction} submitLabel={t("Offer to donate")}>
+        <Field label={t("Full name")} name="name" required maxLength={100} />
+        <Field label={t("Phone number")} name="phone" type="tel" required maxLength={20} />
+        <Field label={t("City")} name="city" required maxLength={100} />
         <Field label="Email for blood alerts (optional)" name="email" type="email" maxLength={200} />
-        <Select label="Sex" name="sex" required>
-          <option value="male">Male</option>
-          <option value="female">Female</option>
+        <Select label={t("Sex")} name="sex" required>
+          <option value="male">{t("Male")}</option>
+          <option value="female">{t("Female")}</option>
         </Select>
         <BloodGroupField label="Blood group (the hospital will confirm it)" />
-        <Select label="Hospital" name="hospitalId" required>
+        <Select label={t("Hospital")} name="hospitalId" required>
           {hospitals.map(({ id, name, city }) => (
             <option key={id} value={id}>{name}, {city}</option>
           ))}

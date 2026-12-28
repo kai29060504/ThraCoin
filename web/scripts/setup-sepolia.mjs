@@ -13,7 +13,7 @@ const DEPLOYED = new URL(
 const PARAMETERS = new URL("../../contracts/ignition/parameters.json", import.meta.url);
 const address =
   existsSync(DEPLOYED) &&
-  JSON.parse(readFileSync(DEPLOYED, "utf8"))["ThraCoinModule#ThraCoinV3"];
+  JSON.parse(readFileSync(DEPLOYED, "utf8"))["ThraCoinModule#ThraCoinV4"];
 
 const lines = existsSync(ENV) ? readFileSync(ENV, "utf8").split(/\r?\n/) : [];
 const read = (name) =>

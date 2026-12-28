@@ -1,5 +1,6 @@
 import { claimPdf, type ClaimCheck } from "@/lib/claim-pdf";
-import { getStatement, listClaimable, type Statement } from "@/lib/claims";
+import { getStatement, listClaimable, refusalReasons, type Statement } from "@/lib/claims";
+import { isRefunded } from "@/lib/chain";
 import { getClaim, isSalePaid, syncClaims } from "@/lib/chain-claims";
 import { getDb } from "@/lib/db";
 import { getViewer } from "@/lib/viewer";
@@ -38,12 +39,16 @@ export async function GET(_request: Request, { params }: RouteContext<"/claims/[
   if (!statement) return notFound();
 
   const { chainId, sales } = statement;
-  const [claim, paid] = await Promise.all([
+  const [claim, paid, reasons] = await Promise.all([
     chainId === null ? null : getClaim(chainId),
-    Promise.all(sales.map(({ saleId }) => isSalePaid(saleId))),
+    Promise.all(
+      sales.map(async ({ saleId }) => (await isSalePaid(saleId)) && !(await isRefunded(saleId))),
+    ),
+    refusalReasons(db),
   ]);
   const check: ClaimCheck = {
-    status: claim === null ? "draft" : claim.paid ? "paid" : "waiting",
+    status: claim === null ? "draft" : claim.paid ? "paid" : claim.refused ? "refused" : "waiting",
+    reason: claim?.refused ? reasons.get(chainId!) : undefined,
     amount: claim?.amount ?? null,
     unpaidSales: sales.filter((_, i) => !paid[i]).map((sale) => sale.id),
   };

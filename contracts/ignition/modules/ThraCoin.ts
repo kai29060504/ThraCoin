@@ -10,10 +10,10 @@ export default buildModule("ThraCoinModule", (m) => {
   // The app's public approver address. `npm run setup:sepolia` in web/ makes the key for it.
   const approver = m.getParameter<string>("approver");
 
-  // Version 3: donors confirm donations, and the app approves them. The new ID deploys it beside
-  // the older versions.
-  const thraCoin = m.contract("ThraCoinV3", [ministry, approver, reward, interval], {
-    id: "ThraCoinV3",
+  // Version 4: stores can refund donors, and the ministry can refuse a claim. The new ID deploys it
+  // beside the older versions.
+  const thraCoin = m.contract("ThraCoinV4", [ministry, approver, reward, interval], {
+    id: "ThraCoinV4",
   });
 
   return { thraCoin };

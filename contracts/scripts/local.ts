@@ -12,7 +12,7 @@ const signers = await ethers.getSigners();
 const [ministry, city, lakeside, hill, store] = signers;
 
 // The website's local approver. See web/src/lib/approver.ts.
-const coin = await ethers.deployContract("ThraCoinV3", [
+const coin = await ethers.deployContract("ThraCoinV4", [
   ministry.address,
   signers[18].address,
   10n,

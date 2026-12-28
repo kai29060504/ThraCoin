@@ -12,6 +12,9 @@ import {
   listOtherClaims,
   listClaimable,
   prepareClaim,
+  refusalReasons,
+  releaseRefused,
+  saveRefusalReason,
   startSendingClaim,
   type Statement,
 } from "./claims.ts";
@@ -19,7 +22,7 @@ import { openDb } from "./db.ts";
 import { findDonor, registerDonor } from "./donors.ts";
 import { InputError } from "./input.ts";
 import { addOrganization } from "./organizations.ts";
-import { addProduct, handOver, listProducts, settleOrder, startSale } from "./shop.ts";
+import { addProduct, handOver, listProducts, settleOrder, startRefund, startSale } from "./shop.ts";
 
 const wallet = (n: number) => `0x${n.toString(16).padStart(40, "0")}`;
 const rejects = (promise: Promise<unknown>, message: RegExp) =>
@@ -168,4 +171,27 @@ test("the PDF handles many sales, long names and other alphabets", async () => {
     check({ status: "draft", amount: null }),
   );
   assert.ok((await PDFDocument.load(bytes)).getPageCount() > 5);
+});
+
+test("the sales of a refused claim can be claimed again, and its list stays", async () => {
+  const sale = await sell(2, "handed over");
+  await prepareClaim(db, S1, 0);
+  await startSendingClaim(db, S1, 6);
+  await linkClaims(db, [onChain(1, 6)]);
+  await rejects(startRefund(db, S1, sale, true), /already claimed/);
+  await rejects(saveRefusalReason(db, 1, " "), /Reason/);
+  await saveRefusalReason(db, 1, "Order 1 is missing");
+  assert.equal((await refusalReasons(db)).get(1), "Order 1 is missing");
+
+  await releaseRefused(db, [1]);
+  assert.deepEqual(await claimable(), [sale]);
+  await prepareClaim(db, S1, 1);
+  await startSendingClaim(db, S1, 6);
+  await linkClaims(db, [onChain(1, 6), onChain(2, 6)]);
+  await releaseRefused(db, [1]); // Runs at every visit, and must not touch the new claim.
+  assert.deepEqual(await claimable(), []);
+  assert.deepEqual([...(await countClaimedSales(db))].sort(), [[1, 1], [2, 1]]);
+  for (const id of [1, 2]) {
+    assert.deepEqual((await getStatement(db, id, S1))?.sales.map(({ id }) => id), [sale]);
+  }
 });

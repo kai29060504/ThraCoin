@@ -71,6 +71,15 @@ export const SCHEMA = `
   -- Set when the offer answers an alert.
   alter table offers add column if not exists request_id integer references blood_requests;
 
+  -- When donors can visit. No days means that the hospital does not take bookings.
+  -- Days are 0 (Sunday) to 6. Times are minutes after midnight, in the hospital's own time.
+  alter table organizations add column if not exists visit_days integer[] not null default '{}';
+  alter table organizations add column if not exists visit_from integer not null default 540;
+  alter table organizations add column if not exists visit_to integer not null default 960;
+  alter table organizations add column if not exists visit_places integer not null default 2;
+  -- The time the donor booked, in the hospital's own time.
+  alter table offers add column if not exists visit_at timestamp;
+
   create table if not exists donations (
     id integer generated always as identity primary key,
     -- Random ID for the blockchain. It reveals nothing about the donor.
@@ -215,6 +224,20 @@ export const SCHEMA = `
   );
   create unique index if not exists claims_open on claims (store_id) where chain_id is null;
   alter table orders add column if not exists claim_id integer references claims;
+  -- Set when the ministry refused the claim: the sales it was for, which can be claimed again.
+  alter table claims add column if not exists refused_orders integer[];
+  create table if not exists claim_refusals (
+    contract text not null,
+    chain_id integer not null,
+    reason text not null,
+    primary key (contract, chain_id)
+  );
+
+  alter table orders drop constraint if exists orders_status_check;
+  alter table orders add constraint orders_status_check
+    check (status in ('pending', 'paid', 'collected', 'cancelled', 'refunded'));
+  -- Set when the store starts a refund: whether the items go back in stock.
+  alter table orders add column if not exists refund_restock boolean;
 
   -- Links to what each wallet did on the blockchain.
   create table if not exists transactions (

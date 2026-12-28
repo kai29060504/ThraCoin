@@ -13,6 +13,7 @@ import {
   sendBagAction,
   sendRewardAction,
   testResultAction,
+  visitHoursAction,
 } from "@/app/actions";
 import { ActionForm } from "@/components/action-form";
 import { ActivityList } from "@/components/activity";
@@ -48,6 +49,7 @@ import { pageFrom } from "@/lib/page-numbers";
 import { SOON_DAYS } from "@/lib/shortages";
 import { listTransfers } from "@/lib/transfers";
 import { requireRole } from "@/lib/viewer";
+import { clock, DAYS_AHEAD, getVisitHours, VISIT_MINUTES } from "@/lib/visits";
 
 export const metadata: Metadata = { title: "Hospital | ThraCoin" };
 
@@ -63,6 +65,8 @@ const STATUS = {
   expired: { tone: "bad", label: "Expired" },
 } as const;
 const DAY_MS = 24 * 60 * 60 * 1000;
+const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const TIMES = Array.from({ length: (24 * 60) / VISIT_MINUTES + 1 }, (_, i) => i * VISIT_MINUTES);
 
 export default function HospitalPage({ searchParams }: PageProps<"/hospital">) {
   return (
@@ -76,7 +80,7 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/hospital">, "searchP
   const { donor: chosenId, page: wantedPage } = await searchParams;
   const { org, wallet } = await requireRole("hospital");
   const db = await getDb();
-  const [bags, offers, knownDonors, deferrals, corrections, transfers, hospitals, balance, reward, activity] = await Promise.all([
+  const [bags, offers, knownDonors, deferrals, corrections, transfers, hospitals, balance, reward, activity, hours] = await Promise.all([
     listBags(db, org.id),
     listOffers(db, org.id),
     listKnownDonors(db, org.id),
@@ -87,6 +91,7 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/hospital">, "searchP
     coinBalance(wallet),
     donationReward(),
     listActivity(db, wallet),
+    getVisitHours(db, org.id),
   ]);
   const page = pageFrom(wantedPage, bags.length, SHOWN);
   const shown = bags.slice((page - 1) * SHOWN, page * SHOWN);
@@ -113,6 +118,8 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/hospital">, "searchP
   const chosen = offers.find((donor) => String(donor.id) === chosenId);
   const now = new Date().getTime();
   const dateIn = (days: number) => new Date(now + days * DAY_MS).toISOString().slice(0, 10);
+  const today = new Date(now - new Date(now).getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+  const visitsToday = offers.filter(({ visitAt }) => visitAt?.startsWith(today)).length;
   const soon = available.filter((bag) => bag.expiresOn <= dateIn(SOON_DAYS)).length;
 
   return (
@@ -129,6 +136,7 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/hospital">, "searchP
       <Todo
         tasks={[
           { count: disputed, text: `${disputed === 1 ? "bag has" : "bags have"} a donor who says it wasn’t them`, tab: "stock", urgent: true },
+          { count: visitsToday, text: `${visitsToday === 1 ? "donor has" : "donors have"} booked a visit today`, tab: "donors", urgent: true },
           { count: soon, text: `usable ${soon === 1 ? "bag expires" : "bags expire"} within ${SOON_DAYS} days`, tab: "stock", urgent: true },
           { count: low, text: `blood ${low === 1 ? "group is" : "groups are"} low: find more blood`, href: "/hospital/find" },
           { count: testing.length, text: `${testing.length === 1 ? "bag is" : "bags are"} waiting for test results`, tab: "stock" },
@@ -297,9 +305,18 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/hospital">, "searchP
         {offers.length === 0 ? (
           <Empty>No offers right now.</Empty>
         ) : (
-          <Table headings={["Name", "Group (not confirmed)", "City", "Phone", "Answered an alert", ""]}>
+          <Table headings={["Visit", "Name", "Group (not confirmed)", "City", "Phone", "Answered an alert", ""]}>
             {offers.map((donor) => (
               <tr key={donor.id}>
+                <td className="whitespace-nowrap">
+                  {donor.visitAt ? (
+                    <Badge tone={donor.visitAt.startsWith(today) ? "good" : donor.visitAt < today ? "bad" : "plain"}>
+                      {donor.visitAt}
+                    </Badge>
+                  ) : (
+                    "Not booked"
+                  )}
+                </td>
                 <td>{donor.name}</td>
                 <td>{donor.bloodGroup}</td>
                 <td>{donor.city}</td>
@@ -322,6 +339,42 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/hospital">, "searchP
           </Table>
         )}
       </Section>
+                <Section
+                  fold
+                  title="Visit times"
+                  detail={
+                    hours.days.length > 0
+                      ? `Donors can book ${hours.days.map((day) => DAYS[day].slice(0, 3)).join(", ")}, ${clock(hours.from)} to ${clock(hours.to)}.`
+                      : "Choose when donors can book a visit, so that you don’t have to call each of them."
+                  }
+                >
+                  <ActionForm action={visitHoursAction} submitLabel="Save visit times">
+                    <div key={JSON.stringify(hours)} className="contents">
+                      <fieldset className="sm:col-span-full">
+                        <legend className="text-sm font-medium">Days</legend>
+                        <div className="mt-2 flex flex-wrap gap-x-5 gap-y-2 text-sm">
+                          {[1, 2, 3, 4, 5, 6, 0].map((day) => (
+                            <label key={day} className="flex items-center gap-2">
+                              <input type="checkbox" name="days" value={day} defaultChecked={hours.days.includes(day)} className="size-4 accent-blood-700" />
+                              {DAYS[day]}
+                            </label>
+                          ))}
+                        </div>
+                      </fieldset>
+                      <Select label="From" name="from" required defaultValue={hours.from}>
+                        {TIMES.slice(0, -1).map((time) => <option key={time} value={time}>{clock(time)}</option>)}
+                      </Select>
+                      <Select label="To" name="to" required defaultValue={hours.to}>
+                        {TIMES.slice(1).map((time) => <option key={time} value={time}>{clock(time)}</option>)}
+                      </Select>
+                      <Field label="Donors at the same time" name="places" type="number" min={1} max={50} required defaultValue={hours.places} />
+                    </div>
+                  </ActionForm>
+                  <p className="mt-4 text-sm text-stone-600">
+                    One visit is {VISIT_MINUTES} minutes. Donors who chose your hospital can book a free
+                    time from tomorrow up to {DAYS_AHEAD} days ahead. With no days, they can’t book.
+                  </p>
+                </Section>
         <div id="record">
                 <Section title="Record a donation">
           <ActionForm action={recordDonationAction} submitLabel="Record donation">

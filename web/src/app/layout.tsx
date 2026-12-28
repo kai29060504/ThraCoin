@@ -1,30 +1,51 @@
 import type { Metadata } from "next";
-import { Geist } from "next/font/google";
+import { Geist, Noto_Serif_Tibetan } from "next/font/google";
 import Link from "next/link";
 import { Suspense } from "react";
 import { FeedbackProvider } from "@/components/feedback";
 import { Logo } from "@/components/icons";
+import { LanguageProvider, LanguageSwitch } from "@/components/language";
 import { PublicOnly, SiteMenu } from "@/components/site-menu";
 import { ConnectWallet, SignOut } from "@/components/wallet-buttons";
+import { getLanguage, getTranslator } from "@/lib/server-language";
+import { translator, type Translate } from "@/lib/language";
 import { shortAddress } from "@/lib/thracoin";
 import { signedInWallet } from "@/lib/viewer";
 import "./globals.css";
 
 const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
+// Only downloaded when a page shows Dzongkha.
+const dzongkha = Noto_Serif_Tibetan({ variable: "--font-dzongkha", subsets: ["tibetan"], preload: false });
+
+// The language is in a cookie, so every page waits for the request.
+export const instant = false;
 
 export const metadata: Metadata = {
+  // Shared links need the full address of the picture.
+  metadataBase: new URL(process.env.SITE_URL || "http://localhost:3100"),
   title: "ThraCoin",
   description: "Connects blood donors and hospitals, and thanks donors with ThraCoin.",
 };
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default async function RootLayout({ children }: LayoutProps<"/">) {
+  const language = await getLanguage();
+  const t = translator(language);
   return (
-    <html lang="en" className={`${geistSans.variable} antialiased`}>
+    <html lang={language} className={`${geistSans.variable} ${dzongkha.variable} antialiased`}>
       <body>
+        <LanguageProvider language={language}>
         <FeedbackProvider>
           <p className="bg-blood-950 px-4 py-1.5 text-center text-xs text-white">
             Demo for testing. Please do not enter real personal details.
           </p>
+          {language === "dz" && (
+            <PublicOnly donor>
+              <p lang="en" className="bg-amber-100 px-4 py-1.5 text-center text-xs text-amber-900">
+                The Dzongkha text has not been checked by a fluent speaker yet. Consent and health
+                information stays in English until it is.
+              </p>
+            </PublicOnly>
+          )}
           <header className="sticky top-0 z-30 border-b border-stone-200 bg-white">
             <nav className="mx-auto flex min-h-16 max-w-6xl items-center gap-x-2 sm:gap-x-5 px-4 py-2 text-sm">
               <Link href="/" className="flex items-center gap-2 text-lg font-semibold tracking-tight">
@@ -33,7 +54,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
               <PublicOnly>
                 <SiteMenu />
               </PublicOnly>
-              <div className="ml-auto">
+              <div className="ml-auto flex items-center gap-1 sm:gap-3">
+                <PublicOnly donor>
+                  <LanguageSwitch />
+                </PublicOnly>
                 <Suspense>
                   <Account />
                 </Suspense>
@@ -55,11 +79,13 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
                   </p>
                 </div>
                 <FooterLinks
-                  title="Donors"
+                  title={t("Donors")}
+                  t={t}
                   links={[["/donate", "Donate now"], ["/#who", "Who can I help?"], ["/#faq", "Questions"]]}
                 />
                 <FooterLinks
                   title="ThraCoin"
+                  t={t}
                   links={[["/#how", "How it works"], ["/#about", "About us"], ["/contact", "Contact us"]]}
                 />
               </div>
@@ -71,19 +97,20 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             </div>
           </footer>
         </FeedbackProvider>
+        </LanguageProvider>
       </body>
     </html>
   );
 }
 
-function FooterLinks({ title, links }: { title: string; links: [string, string][] }) {
+function FooterLinks({ title, links, t }: { title: string; links: [string, string][]; t: Translate }) {
   return (
     <div>
       <h2 className="font-semibold text-white">{title}</h2>
       <ul className="mt-3 grid gap-2">
         {links.map(([href, label]) => (
           <li key={href}>
-            <Link href={href} className="hover:text-white hover:underline">{label}</Link>
+            <Link href={href} className="hover:text-white hover:underline">{t(label)}</Link>
           </li>
         ))}
       </ul>
@@ -94,6 +121,7 @@ function FooterLinks({ title, links }: { title: string; links: [string, string][
 async function Account() {
   const wallet = await signedInWallet();
   if (!wallet) return <ConnectWallet />;
+  const t = await getTranslator();
   return (
     <div className="flex items-center gap-1 sm:gap-3">
       <span className="hidden items-center gap-2 rounded-full bg-stone-100 px-3 py-1.5 tabular-nums sm:flex">
@@ -101,7 +129,7 @@ async function Account() {
         {shortAddress(wallet)}
       </span>
       <Link href="/dashboard" className="rounded-lg px-2 py-1 font-semibold text-blood-700 hover:bg-blood-50">
-        My page
+        {t("My page")}
       </Link>
       <SignOut />
     </div>

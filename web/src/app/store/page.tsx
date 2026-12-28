@@ -7,6 +7,7 @@ import {
   claimAction,
   editProductAction,
   handOverAction,
+  refundOrderAction,
   removeProductAction,
   startSaleAction,
   takeStockAction,
@@ -33,11 +34,11 @@ import {
   Table,
 } from "@/components/ui";
 import { listActivity } from "@/lib/activity";
-import { coinBalance } from "@/lib/chain";
+import { coinBalance, hasRefunds, isRefunded } from "@/lib/chain";
 import { syncClaims } from "@/lib/chain-claims";
-import { countClaimedSales, listClaimable, MAX_SALES } from "@/lib/claims";
+import { countClaimedSales, listClaimable, MAX_SALES, refusalReasons } from "@/lib/claims";
 import { getDb } from "@/lib/db";
-import { CATEGORIES, LOW_ITEMS, listOrders, listProducts, stockLabel } from "@/lib/shop";
+import { CATEGORIES, LOW_ITEMS, listOrders, listProducts, stockLabel, syncRefunds } from "@/lib/shop";
 import { requireRole } from "@/lib/viewer";
 
 export const metadata: Metadata = { title: "Medical store | ThraCoin" };
@@ -56,6 +57,7 @@ export default function StorePage() {
 async function Dashboard() {
   const { org, wallet } = await requireRole("store");
   const db = await getDb();
+  await syncRefunds(db, { storeId: org.id }, isRefunded);
   const [balance, allClaims, products, orders, activity] = await Promise.all([
     coinBalance(wallet),
     syncClaims(db),
@@ -64,16 +66,18 @@ async function Dashboard() {
     listActivity(db, wallet),
   ]);
   // After syncClaims, so that a claim that was just sent is not offered again.
-  const [toClaim, claimedSales] = await Promise.all([
+  const [toClaim, claimedSales, reasons, canRefund] = await Promise.all([
     listClaimable(db, org.id),
     countClaimedSales(db),
+    refusalReasons(db),
+    hasRefunds(),
   ]);
   const claimTotal = toClaim.reduce((sum, sale) => sum + sale.total, 0);
   const handOver = orders.filter((order) => order.status === "paid").length;
   const low = products.filter((product) => product.stock < LOW_ITEMS).length;
   const sold = products.reduce((sum, product) => sum + product.sold, 0);
   const claims = allClaims.filter((claim) => claim.store === wallet);
-  const owed = claims.reduce((sum, claim) => sum + (claim.paid ? 0 : claim.amount), 0);
+  const owed = claims.reduce((sum, claim) => sum + (claim.paid || claim.refused ? 0 : claim.amount), 0);
 
   return (
     <>
@@ -142,6 +146,7 @@ async function Dashboard() {
                 <td className="whitespace-nowrap">{order.orderedOn}</td>
                 <td>
                   {order.status === "collected" && <Badge tone="plain">Handed over</Badge>}
+                  {order.status === "refunded" && <Badge tone="plain">Refunded</Badge>}
                   {order.status === "pending" && (
                     <div className="flex items-center gap-3">
                       <Badge tone="wait">Not paid</Badge>
@@ -163,6 +168,22 @@ async function Dashboard() {
                     >
                       <Badge tone="good">Paid</Badge>
                     </ActionForm>
+                  )}
+                  {canRefund && order.refundable && (
+                    <details className="mt-2">
+                      <summary className="text-sm font-medium text-blood-700">Refund</summary>
+                      <ActionForm
+                        action={refundOrderAction.bind(null, order.id)}
+                        submitLabel={`Give back ${order.total} THRA`}
+                        className="mt-2 grid gap-2"
+                        quiet
+                      >
+                        <Select label="The items" name="items" required>
+                          <option value="stock">Go back in stock</option>
+                          <option value="lost">Are missing or damaged</option>
+                        </Select>
+                      </ActionForm>
+                    </details>
                   )}
                 </td>
               </tr>
@@ -339,17 +360,35 @@ async function Dashboard() {
           </p>
         )}
       </Section>
-      <Section title="Your claims">
+      <Section
+        title="Your claims"
+        detail={
+          claims.some(({ refused }) => refused)
+            ? "When a claim is refused, you get its coins back. Correct the problem, for example with a refund, then claim again."
+            : undefined
+        }
+      >
         {claims.length === 0 ? (
           <Empty>None yet.</Empty>
         ) : (
           <Table headings={["Claim", "Amount", "Proof", "Status"]}>
-            {claims.map(({ id, amount, paid }) => (
+            {claims.map(({ id, amount, paid, refused }) => (
               <tr key={id}>
                 <td>#{id}</td>
                 <td>{amount} THRA</td>
                 <td>{claimedSales.has(id) ? <PdfLink id={id}>Open PDF</PdfLink> : "No sales list"}</td>
-                <td>{paid ? <Badge tone="good">Paid</Badge> : <Badge tone="wait">Waiting</Badge>}</td>
+                <td>
+                  {paid ? (
+                    <Badge tone="good">Paid</Badge>
+                  ) : refused ? (
+                    <>
+                      <Badge tone="bad">Refused</Badge>
+                      <p className="mt-1 max-w-xs text-sm">{reasons.get(id) ?? "Ask the ministry why."}</p>
+                    </>
+                  ) : (
+                    <Badge tone="wait">Waiting</Badge>
+                  )}
+                </td>
               </tr>
             ))}
           </Table>

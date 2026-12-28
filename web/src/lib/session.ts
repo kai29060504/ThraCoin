@@ -1,6 +1,6 @@
 import { CHAIN_ID, THRACOIN_ADDRESS } from "./thracoin.ts";
 
-// Shared by the browser and the server. Must match Session and Request in ThraCoinV3.sol.
+// Shared by the browser and the server. Must match Session and Request in ThraCoinV4.sol.
 
 /** A pass: signed once in the wallet app, it lets `key` confirm actions until `expires`. */
 export type Session = {

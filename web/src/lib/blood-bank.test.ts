@@ -19,7 +19,7 @@ import {
   listOffers,
   listOwnDonations,
   offerDonation,
-  offeredHospital,
+  ownOffer,
   registerDonor,
   removeOffer,
   updateDonor,
@@ -44,6 +44,7 @@ import {
 } from "./organizations.ts";
 import { cancelTransfer, listTransfers, receiveBag, sendBag } from "./transfers.ts";
 import { seedDemoData } from "./seed.ts";
+import { monthlyTotals } from "./trends.ts";
 
 const DAY = 24 * 60 * 60 * 1000;
 const daysAgo = (days: number) => new Date(Date.now() - days * DAY);
@@ -206,6 +207,10 @@ test("demo data is added once, and only to an empty database", async () => {
   const hospitals = await listHospitalStock(db);
   assert.equal(hospitals.length, 3);
   assert.equal(hospitals.find((h) => h.name === "Demo City Hospital")?.stock["O+"], 12);
+  // Used bags from earlier months fill the ministry's charts, and are not stock.
+  const months = await monthlyTotals(db);
+  assert.equal(months.reduce((sum, month) => sum + month.donations, 0), 91 + 91 + 80);
+  assert.equal(months.reduce((sum, month) => sum + month.used, 0), 91 + 80);
 });
 
 const details = {
@@ -226,7 +231,7 @@ test("a donor's offer is visible only to the chosen hospital, until they donate"
   const donor = await registered(1);
   await offerDonation(db, donor, a);
   await offerDonation(db, donor, b);
-  assert.equal(await offeredHospital(db, donor.id), "B");
+  assert.equal((await ownOffer(db, donor.id))?.hospital, "B");
   assert.deepEqual(await listOffers(db, a), []);
   assert.equal((await listOffers(db, b))[0].phone, details.phone);
 
@@ -416,7 +421,7 @@ test("a donor cannot redirect a hospital's own alert", async () => {
   await sendAlert(db, a, { ...alert, bloodGroup: "A+" });
   const [shown] = await listDonorAlerts(db, donor);
   await answerAlert(db, donor, shown.id, b);
-  assert.equal(await offeredHospital(db, donor.id), "A");
+  assert.equal((await ownOffer(db, donor.id))?.hospital, "A");
 });
 
 test("alerts from a removed hospital disappear", async () => {

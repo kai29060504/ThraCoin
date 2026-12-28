@@ -16,7 +16,7 @@ export type Donor = {
   shopCode: string;
 };
 /** What a hospital sees. The email address is only for alerts, so it is left out. */
-export type Offer = Omit<Donor, "email"> & { answeredAlert: boolean };
+export type Offer = Omit<Donor, "email"> & { answeredAlert: boolean; visitAt: string | null };
 /** `until` is the first day the donor may give again, or null if that is never. */
 export type Deferral = { until: string | null; hospital: string };
 export type OwnDonation = {
@@ -30,6 +30,8 @@ export type OwnDonation = {
 
 const COLUMNS = `donors.id, donors.wallet, donors.name, donors.sex,
   donors.blood_group as "bloodGroup", donors.city, donors.phone, donors.shop_code as "shopCode"`;
+
+const VISIT = `to_char(offers.visit_at, 'YYYY-MM-DD HH24:MI')`;
 
 export function parseSex(value: string): Sex {
   if (value !== "male" && value !== "female") throw new InputError("Choose a sex.");
@@ -191,27 +193,32 @@ export async function offerDonation(
     await tx.query(
       `insert into offers (donor_id, hospital_id, request_id) values ($1, $2, $3)
        on conflict (donor_id) do update set hospital_id = excluded.hospital_id,
-         request_id = excluded.request_id, created_at = now()`,
+         request_id = excluded.request_id, created_at = now(),
+         visit_at = case when offers.hospital_id = excluded.hospital_id then offers.visit_at end`,
       [donor.id, hospitalId, requestId],
     );
   });
 }
 
-export async function offeredHospital(db: PGlite, donorId: number): Promise<string | null> {
-  const { rows } = await db.query<{ name: string }>(
-    `select o.name from offers join organizations o on o.id = offers.hospital_id
+/** The donor's open offer. `visitAt` is the time they booked, such as "2027-01-31 09:30". */
+export async function ownOffer(
+  db: PGlite,
+  donorId: number,
+): Promise<{ hospitalId: number; hospital: string; visitAt: string | null } | null> {
+  const { rows } = await db.query<{ hospitalId: number; hospital: string; visitAt: string | null }>(
+    `select o.id as "hospitalId", o.name as hospital, ${VISIT} as "visitAt" from offers join organizations o on o.id = offers.hospital_id
      where offers.donor_id = $1`,
     [donorId],
   );
-  return rows[0]?.name ?? null;
+  return rows[0] ?? null;
 }
 
 /** Donors who chose this hospital. Others' details are never shown to it. */
 export async function listOffers(db: PGlite, hospitalId: number): Promise<Offer[]> {
   const { rows } = await db.query<Offer>(
-    `select ${COLUMNS}, offers.request_id is not null as "answeredAlert"
+    `select ${COLUMNS}, offers.request_id is not null as "answeredAlert", ${VISIT} as "visitAt"
      from offers join donors on donors.id = offers.donor_id
-     where offers.hospital_id = $1 order by offers.created_at`,
+     where offers.hospital_id = $1 order by offers.visit_at nulls last, offers.created_at`,
     [hospitalId],
   );
   return rows;

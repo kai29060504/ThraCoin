@@ -47,8 +47,8 @@ export async function seedDemoData(db: PGlite): Promise<void> {
     let n = 0;
     for (const hospital of HOSPITALS) {
       const added = await tx.query<{ id: number }>(
-        `insert into organizations (kind, name, city, wallet)
-         values ('hospital', $1, $2, $3) returning id`,
+        `insert into organizations (kind, name, city, wallet, visit_days)
+         values ('hospital', $1, $2, $3, '{1,2,3,4,5}') returning id`,
         [hospital.name, hospital.city, hospital.wallet],
       );
       for (const [i, count] of hospital.bags.entries()) {
@@ -74,6 +74,27 @@ export async function seedDemoData(db: PGlite): Promise<void> {
         }
       }
     }
+
+    // Bags that were used in earlier months, for the ministry's charts. The first donors gave once
+    // before. The others are women who gave in the last 120 days, so nobody gives too early.
+    await tx.query(
+      `insert into donors (wallet, name, sex, blood_group)
+       select '0xde31' || lpad(to_hex(i), 36, '0'), 'Demo Donor ' || ($1::int + i), 'female',
+         ($2::text[])[1 + i % 8]
+       from generate_series(1, 80) as i`,
+      [n, BLOOD_GROUPS],
+    );
+    await tx.query(
+      `insert into donations (hospital_id, donor_id, bag_number, donated_at, expires_on, test_status,
+         used_at, patient_id, patient_group, cross_matched)
+       select (select id from organizations where kind = 'hospital' order by id offset past.n % 3 limit 1),
+         past.id, 'DEMO-OLD-' || lpad(past.n::text, 4, '0'), now() - past.days * interval '1 day',
+         current_date + 35 - past.days, 'passed', now() - (past.days - 5 - past.n % 15) * interval '1 day',
+         'Demo patient', past.blood_group, true
+       from (select id, blood_group, n, case when n > $1::int then 26 + n * 7 % 92 else 145 + n * 7 % 190 end as days
+             from (select *, row_number() over (order by id)::int as n from donors) as numbered) as past`,
+      [n],
+    );
   });
 }
 

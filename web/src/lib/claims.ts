@@ -1,5 +1,5 @@
 import type { PGlite } from "@electric-sql/pglite";
-import { InputError } from "./input.ts";
+import { InputError, required } from "./input.ts";
 import { THRACOIN_ADDRESS } from "./thracoin.ts";
 
 // Which sales a store's claim is for. The blockchain only knows the claim's amount.
@@ -193,11 +193,49 @@ export async function listOtherClaims(db: PGlite, onChain: ChainClaim[]): Promis
   }
 }
 
+/**
+ * The store may claim the sales of a refused claim again. The refused claim remembers which sales
+ * it was for, so that its PDF stays the same.
+ */
+export async function releaseRefused(db: PGlite, refused: number[]): Promise<void> {
+  if (refused.length === 0) return;
+  await db.transaction(async (tx) => {
+    const { rows } = await tx.query<{ id: number }>(
+      `update claims c set refused_orders =
+         (select coalesce(array_agg(o.id), '{}') from orders o where o.claim_id = c.id)
+       where c.contract = $1 and c.chain_id = any($2::int[]) and c.refused_orders is null
+       returning id`,
+      [THRACOIN_ADDRESS, refused],
+    );
+    await tx.query("update orders set claim_id = null where claim_id = any($1::int[])", [
+      rows.map(({ id }) => id),
+    ]);
+  });
+}
+
+/** Saved before the claim is refused on the blockchain, which decides whether it really is. */
+export async function saveRefusalReason(db: PGlite, chainId: number, reason: string): Promise<void> {
+  await db.query(
+    `insert into claim_refusals (contract, chain_id, reason) values ($1, $2, $3)
+     on conflict (contract, chain_id) do update set reason = excluded.reason`,
+    [THRACOIN_ADDRESS, chainId, required(reason, "Reason", 300)],
+  );
+}
+
+/** Reasons by claim number. Show one only if the blockchain says that the claim was refused. */
+export async function refusalReasons(db: PGlite): Promise<Map<number, string>> {
+  const { rows } = await db.query<{ id: number; reason: string }>(
+    "select chain_id as id, reason from claim_refusals where contract = $1",
+    [THRACOIN_ADDRESS],
+  );
+  return new Map(rows.map(({ id, reason }) => [id, reason]));
+}
+
 /** How many sales each claim on the blockchain has. A claim that is missing here has no list. */
 export async function countClaimedSales(db: PGlite): Promise<Map<number, number>> {
   const { rows } = await db.query<{ id: number; sales: number }>(
     `select c.chain_id as id, count(o.id)::int as sales
-     from claims c join orders o on o.claim_id = c.id
+     from claims c join orders o on o.claim_id = c.id or o.id = any(c.refused_orders)
      where c.contract = $1 and c.chain_id is not null group by c.id`,
     [THRACOIN_ADDRESS],
   );
@@ -221,7 +259,8 @@ export async function getStatement(
   const { claimId, ...claim } = rows[0];
   const sales = await db.query<ClaimedSale>(
     `select ${SALE} from orders o join donors d on d.id = o.donor_id
-     where o.claim_id = $1 order by o.id`,
+     where o.claim_id = $1
+       or o.id = any((select refused_orders from claims where id = $1)::int[]) order by o.id`,
     [claimId],
   );
   return { ...claim, sales: sales.rows };

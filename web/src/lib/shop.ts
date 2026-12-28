@@ -19,7 +19,7 @@ export type Product = {
   photo: number;
 };
 export type ShopItem = Omit<Product, "sold" | "soldInStore"> & { store: string; city: string };
-export type OrderStatus = "pending" | "paid" | "collected" | "cancelled";
+export type OrderStatus = "pending" | "paid" | "collected" | "cancelled" | "refunded";
 export type Order = {
   id: number;
   item: string;
@@ -30,6 +30,8 @@ export type Order = {
   status: OrderStatus;
   store: string;
   orderedOn: string;
+  /** Paid here and not claimed yet. */
+  refundable: boolean;
 };
 /** What is needed to find an order's payment on the blockchain. */
 export type Payable = {
@@ -231,7 +233,10 @@ export async function startSale(
 }
 
 const ORDER = `o.id, o.item, o.quantity, o.total, d.shop_code as "shopCode", o.status, s.name as store,
-  to_char(o.created_at, 'YYYY-MM-DD') as "orderedOn"`;
+  to_char(o.created_at, 'YYYY-MM-DD') as "orderedOn",
+  o.status in ('paid', 'collected') and lower(o.contract) = '${THRACOIN_ADDRESS.toLowerCase()}'
+    and not exists (select 1 from claims c where c.id = o.claim_id and c.sent_at is not null)
+    as refundable`;
 
 /** `party` limits the list to one donor or one store. */
 export async function listOrders(
@@ -325,4 +330,52 @@ export async function handOver(db: PGlite, storeId: number, id: number): Promise
     [id, storeId],
   );
   if (rows.length === 0) throw new InputError("This order is not paid, or was already handed over.");
+}
+
+/** Refunds that a store started. The blockchain decides whether they were completed. */
+export async function syncRefunds(
+  db: PGlite,
+  party: { donorId: number } | { storeId: number },
+  isRefunded: (saleId: string) => Promise<boolean>,
+): Promise<void> {
+  const [column, id] =
+    "donorId" in party ? ["donor_id", party.donorId] : ["store_id", party.storeId];
+  const { rows } = await db.query<{ id: number; saleId: string }>(
+    `select id, sale_id as "saleId" from orders
+     where ${column} = $1 and status in ('paid', 'collected') and refund_restock is not null`,
+    [id],
+  );
+  for (const order of rows) if (await isRefunded(order.saleId)) await finishRefund(db, order.id);
+}
+
+/** Checks that a sale can be refunded, and remembers what happens to its items. */
+export async function startRefund(
+  db: PGlite,
+  storeId: number,
+  id: number,
+  restock: boolean,
+): Promise<{ saleId: string; total: number }> {
+  const { rows } = await db.query<{ saleId: string; total: number }>(
+    `update orders o set refund_restock = $3
+     where o.id = $1 and o.store_id = $2 and o.status in ('paid', 'collected')
+       and lower(o.contract) = lower($4)
+       and not exists (select 1 from claims c where c.id = o.claim_id and c.sent_at is not null)
+     returning o.sale_id as "saleId", o.total`,
+    [id, storeId, restock, THRACOIN_ADDRESS],
+  );
+  if (!rows[0]) throw new InputError("This sale is not paid, was already claimed, or was refunded.");
+  return rows[0];
+}
+
+/** Only after the blockchain shows the refund. */
+export async function finishRefund(db: PGlite, id: number): Promise<void> {
+  await db.query(
+    `with done as (
+       update orders set status = 'refunded', claim_id = null
+       where id = $1 and status in ('paid', 'collected') returning product_id, quantity, refund_restock
+     )
+     update products p set stock = p.stock + done.quantity from done
+     where p.id = done.product_id and done.refund_restock`,
+    [id],
+  );
 }

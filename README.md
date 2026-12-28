@@ -58,23 +58,24 @@ store are added for you.
 
 | Wallet from terminal 1 | What you can try |
 | --- | --- |
-| Ministry (admin) | Blood stock, shortage warnings, coins, store claims |
-| Demo City, Lakeside or Hill hospital | Donations, lab results, finding blood, donor alerts |
-| Demo Medical Store | Items, sales, claims with a PDF |
+| Ministry (admin) | Blood stock, shortage warnings, monthly charts, coins, store claims |
+| Demo City, Lakeside or Hill hospital | Donations, visit times, lab results, finding blood, donor alerts |
+| Demo Medical Store | Items, sales, refunds, claims with a PDF |
 | New donor 1 or 2 | Press **Donate now** to register first |
 
 > These private keys are public. Never send real money to these wallets.
 
 ## Try the whole journey
 
-1. As **New donor 1**, register and choose Demo City Hospital.
+1. As **New donor 1**, register and choose Demo City Hospital. Book a visit under **Donate**.
 2. As **Demo City Hospital**, record the donation. Use a made-up ID card number.
 3. As the donor, press **Yes, I donated** to get 10 THRA.
 4. As **Demo Medical Store**, add an item that costs 10 THRA or less. Sell it with the donor's
    six-digit shop code.
 5. As the donor, press **Pay now**. As the store, press **Hand over**, then claim the money under
    **Get paid**.
-6. As the ministry, open the claim's PDF under **Coins** and mark it as paid.
+6. As the ministry, open the claim's PDF under **Coins** and mark it as paid. You can also
+   refuse it with a reason, and the store can then claim again.
 
 To change role, press **Sign out**, choose another account in MetaMask and connect again.
 
@@ -91,7 +92,9 @@ Delete only `db`. If you also use Sepolia, its data is in `web/.data/sepolia`.
 
 ## Run the checks
 
-Run these before you push:
+GitHub runs these checks for every push and pull request. A red cross on the **Actions** tab or next to
+a commit means that something broke; open it to see what. To find problems earlier, run them yourself
+before you push:
 
 ```
 cd contracts
@@ -112,14 +115,15 @@ Create a file called `web/.env.local` for these, and restart the website after c
 | --- | --- |
 | `ANTHROPIC_API_KEY` | "Fill in with AI" for hospital alerts. Without it, staff fill in the form. |
 | `BREVO_API_KEY`, `EMAIL_FROM` | Emailing alerts to donors. Without them, alerts show only on the donor page. |
-| `SITE_URL` | Adds a link to the website in those emails. |
+| `SITE_URL` | The public address of the website. Used for the link in those emails, and for the picture when someone shares the website. |
 
 Never commit `.env.local` or share it in a chat. Git already ignores it.
 
 ## Use the Sepolia test network
 
 You do not need this to work on the website. The project already has a contract on Sepolia:
-`0xd30A89Cb94A234354077F103022b6000EC2229c1`. It accepts donations and payments only from a website
+`0xd30A89Cb94A234354077F103022b6000EC2229c1`. That is version 3, which has no refunds or refused
+claims, so the website hides them there. It accepts donations and payments only from a website
 that has the project owner's approval key, and each computer has its own database. So use the local
 setup above, unless you want to deploy a contract of your own.
 
@@ -153,12 +157,23 @@ restart the website. Keep it safe, because it holds your keys.
 
 | Folder | Contents |
 | --- | --- |
-| `contracts/contracts` | The smart contract. `ThraCoinV3.sol` is the one in use. |
+| `contracts/contracts` | The smart contract. `ThraCoinV4.sol` is the newest. V3 is still on Sepolia. |
+| `.github/workflows` | The checks that GitHub runs |
 | `contracts/test` | Contract tests |
 | `contracts/scripts` | The local test blockchain |
 | `web/src/app` | The pages and the actions people can take |
 | `web/src/components` | Reusable parts of the pages |
 | `web/src/lib` | The rules for blood, donors, stores, claims and sign-in, with their tests |
+
+## Dzongkha
+
+The button **རྫོང་ཁ** at the top changes the public pages and the donor page to Dzongkha. All its words
+are in one file, `web/src/lib/dz.ts`, with the English beside them.
+
+**A fluent speaker has not checked them yet.** Until then, the website says so, and consent, health and
+emergency texts stay in English. Hospital, store and ministry pages are only in English.
+
+## More
 
 [web/README.md](web/README.md) has more about email alerts, ID cards and moving to a new contract.
 

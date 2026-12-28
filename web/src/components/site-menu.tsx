@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useTranslator } from "@/components/language";
 import { useEffect, useRef, type ReactNode } from "react";
 
 const LINKS = [
@@ -11,17 +12,19 @@ const LINKS = [
   ["/contact", "Contact us"],
 ] as const;
 
-const OWN_PAGES = ["/ministry", "/hospital", "/store", "/donor"];
+const STAFF_PAGES = ["/ministry", "/hospital", "/store"];
 
-/** Hides its content on the pages where people work after connecting their wallet. */
-export function PublicOnly({ children }: { children: ReactNode }) {
+/** Hides its content on the pages where people work after connecting their wallet. `donor` keeps it on the donor's page. */
+export function PublicOnly({ donor = false, children }: { donor?: boolean; children: ReactNode }) {
   const path = usePathname();
-  return OWN_PAGES.some((page) => path === page || path.startsWith(`${page}/`)) ? null : children;
+  const hidden = donor ? STAFF_PAGES : [...STAFF_PAGES, "/donor"];
+  return hidden.some((page) => path === page || path.startsWith(`${page}/`)) ? null : children;
 }
 
 /** The links to public pages: a row on large screens, a menu on small ones. */
 export function SiteMenu() {
   const path = usePathname();
+  const t = useTranslator();
   const menu = useRef<HTMLDetailsElement>(null);
   const close = () => menu.current?.removeAttribute("open");
   useEffect(() => {
@@ -45,7 +48,7 @@ export function SiteMenu() {
       aria-current={path === href ? "page" : undefined}
       className="rounded-lg px-3 py-2 font-medium text-stone-700 transition hover:bg-stone-100 hover:text-stone-900 aria-[current]:text-blood-700"
     >
-      {label}
+      {t(label)}
     </Link>
   ));
   return (
@@ -53,7 +56,7 @@ export function SiteMenu() {
       <div className="hidden items-center lg:flex">{links}</div>
       <details ref={menu} className="relative order-last lg:hidden">
         <summary
-          aria-label="Menu"
+          aria-label={t("Menu")}
           className="grid size-10 list-none place-items-center rounded-lg hover:bg-stone-100 [&::-webkit-details-marker]:hidden"
         >
           <svg viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">

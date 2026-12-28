@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 @theme inline {
-  --font-sans: var(--font-geist-sans);
+  --font-sans: var(--font-geist-sans), var(--font-dzongkha);
 }
 @theme {
   --color-blood-50: #fff3f3;
@@ -35,6 +35,8 @@ body {
   color-scheme: light;
   overflow-x: clip;
 }
+/* Dzongkha letters are stacked, so lines need more room than Latin ones. */
+:lang(dz) :is(h1, h2, h3, p, a, button, label, legend, summary, td, th) { line-height: 1.75; }
 button, select, summary, [type="checkbox"], [type="radio"] { cursor: pointer; }
 button:disabled { cursor: default; }
 :focus-visible { outline: 3px solid var(--color-coin); outline-offset: 2px; }

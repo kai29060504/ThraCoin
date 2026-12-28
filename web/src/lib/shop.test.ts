@@ -11,6 +11,7 @@ import {
   addStock,
   cancelOrder,
   editProduct,
+  finishRefund,
   getPayable,
   getProductImage,
   handOver,
@@ -19,7 +20,9 @@ import {
   listShopItems,
   removeProduct,
   settleOrder,
+  startRefund,
   startSale,
+  syncRefunds,
   takeStock,
 } from "./shop.ts";
 
@@ -210,4 +213,27 @@ test("photos are checked, kept when only the price changes, and versioned", asyn
   const huge = new Uint8Array(600_001);
   huge.set(jpeg);
   await rejects(editProduct(db, S1, item, { price: "4", photo: huge }), /too large/);
+});
+
+test("a refund brings the items back only if the store says so, and only once", async () => {
+  const status = async () => (await listOrders(db, { storeId: S1 })).map((order) => order.status);
+  const id = await sell(DONOR, item, 4, 0);
+  await rejects(startRefund(db, S1, id, true), /not paid/);
+  await settleOrder(db, id, [payment(1)]);
+  await rejects(startRefund(db, S2, id, true), /not paid/);
+  await startRefund(db, S1, id, true);
+  // Started, but not on the blockchain.
+  await syncRefunds(db, { storeId: S1 }, async () => false);
+  assert.deepEqual([await status(), (await only()).stock], [["paid"], 6]);
+  await syncRefunds(db, { donorId: DONOR }, async () => true);
+  await finishRefund(db, id);
+  assert.deepEqual([await status(), (await only()).stock], [["refunded"], 10]);
+  await rejects(handOver(db, S1, id), /not paid/);
+
+  const damaged = await sell(DONOR, item, 2, 0);
+  await settleOrder(db, damaged, [payment(2)]);
+  await handOver(db, S1, damaged);
+  await startRefund(db, S1, damaged, false);
+  await finishRefund(db, damaged);
+  assert.equal((await only()).stock, 8);
 });

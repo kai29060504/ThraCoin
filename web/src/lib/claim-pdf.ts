@@ -4,7 +4,9 @@ import { NETWORK_NAME, THRACOIN_ADDRESS } from "./thracoin.ts";
 
 /** What the blockchain says about a claim, read when the PDF is opened. */
 export type ClaimCheck = {
-  status: "draft" | "waiting" | "paid";
+  status: "draft" | "waiting" | "paid" | "refused";
+  /** Why the ministry refused it. */
+  reason?: string;
   /** The amount on the blockchain, or null for a draft. */
   amount: number | null;
   /** Sales that the blockchain has no payment for. */
@@ -20,7 +22,7 @@ export function claimProblems({ amount, sales }: Statement, check: ClaimCheck): 
       check.amount !== amount &&
       `The claim on the blockchain is for ${check.amount} THRA.`,
     check.unpaidSales.length > 0 &&
-      `No payment on the blockchain for order ${check.unpaidSales.map((id) => `#${id}`).join(", ")}.`,
+      `No payment on the blockchain, or refunded: order ${check.unpaidSales.map((id) => `#${id}`).join(", ")}.`,
   ].filter((problem) => typeof problem === "string");
 }
 
@@ -112,12 +114,13 @@ export async function claimPdf(statement: Statement, check: ClaimCheck): Promise
   y -= 28;
   write(title, { size: 20, font: bold });
   y -= 28;
-  const status = { draft: "Not sent yet", waiting: "Waiting for payment", paid: "Marked as paid" };
+  const status = { draft: "Not sent yet", waiting: "Waiting for payment", paid: "Marked as paid", refused: "Refused: do not pay" };
   const facts: [string, string][] = [
     ["Medical store", `${store}, ${city}`],
     ["Store wallet", wallet],
     ["Date", createdOn],
     ["Status", status[check.status]],
+    ...(check.reason ? [["Reason", check.reason] as [string, string]] : []),
     ["Contract", `${THRACOIN_ADDRESS} on ${NETWORK_NAME}`],
   ];
   for (const [label, value] of facts) {

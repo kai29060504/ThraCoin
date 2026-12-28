@@ -6,6 +6,7 @@ import { Icon, type IconName } from "@/components/icons";
 import logo from "@/components/logo.png";
 import { getDb } from "@/lib/db";
 import { WAIT_DAYS } from "@/lib/eligibility";
+import { getTranslator } from "@/lib/server-language";
 import { publicTotals } from "@/lib/organizations";
 
 const STEPS: [IconName, string, string][] = [
@@ -89,23 +90,23 @@ const heading = "text-3xl font-semibold tracking-tight text-balance sm:text-4xl"
 const donateButton =
   "inline-block rounded-xl bg-coin px-7 py-3.5 text-lg font-semibold text-blood-950 transition hover:bg-white active:scale-[0.98]";
 
-export default function Home() {
+export default async function Home() {
+  const t = await getTranslator();
   return (
     <>
       <section className={`${band} -mt-8 overflow-hidden bg-blood-700 text-white`}>
         <div className="grid grid-cols-1 items-center gap-4 lg:grid-cols-2">
           <div className="grid justify-items-start gap-6 pt-14 lg:py-24">
             <h1 className="text-5xl leading-[1.05] font-semibold tracking-tight text-balance sm:text-6xl">
-              Help someone get the blood they need
+              {t("Help someone get the blood they need")}
             </h1>
             <p className="max-w-md text-lg text-blood-100">
-              ThraCoin connects blood donors with hospitals, and thanks every donor with coins for
-              medical supplies.
+              {t("ThraCoin connects blood donors with hospitals, and thanks every donor with coins for medical supplies.")}
             </p>
             <div className="flex flex-wrap items-center gap-3">
-              <Link href="/donate" className={donateButton}>Donate now</Link>
+              <Link href="/donate" className={donateButton}>{t("Donate now")}</Link>
               <Link href="#how" className="rounded-xl px-5 py-3.5 font-semibold ring-1 ring-white/40 transition hover:bg-white/10">
-                How it works
+                {t("How it works")}
               </Link>
             </div>
           </div>
@@ -118,7 +119,7 @@ export default function Home() {
       </Suspense>
 
       <section id="how" className="py-12">
-        <h2 className={heading}>How it works</h2>
+        <h2 className={heading}>{t("How it works")}</h2>
         <ol className="mt-10 grid gap-x-8 sm:grid-cols-2 sm:gap-y-10 lg:grid-cols-4">
           {STEPS.map(([icon, title, text], i) => (
             <li key={title} className="relative flex gap-5 pb-8 last:pb-0 sm:block sm:pb-0">
@@ -133,8 +134,8 @@ export default function Home() {
                 <Icon name={icon} />
               </span>
               <div className="sm:mt-5">
-                <h3 className="text-lg font-semibold">{i + 1}. {title}</h3>
-                <p className="mt-1 text-stone-700">{text}</p>
+                <h3 className="text-lg font-semibold">{i + 1}. {t(title)}</h3>
+                <p className="mt-1 text-stone-700">{t(text)}</p>
               </div>
             </li>
           ))}
@@ -142,12 +143,12 @@ export default function Home() {
       </section>
 
       <section id="who" className={`${band} bg-blood-950 py-16 text-white`}>
-        <h2 className={`mb-8 ${heading}`}>Who can your blood help?</h2>
+        <h2 className={`mb-8 ${heading}`}>{t("Who can your blood help?")}</h2>
         <Compatibility />
       </section>
 
       <section id="roles" className="py-12">
-        <h2 className={heading}>One place for everyone who helps</h2>
+        <h2 className={heading}>{t("One place for everyone who helps")}</h2>
         <p className="mt-3 max-w-2xl text-lg text-stone-700">
           Donors register themselves. The ministry adds hospitals and medical stores, who then
           connect their wallet to open their page.
@@ -157,13 +158,13 @@ export default function Home() {
             <li key={name} className="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-stone-900/5">
               <h3 className="flex items-center gap-3 text-xl font-semibold">
                 <Icon name={icon} className="size-6 text-blood-700" />
-                {name}
+                {t(name)}
               </h3>
               <ul className="mt-4 grid gap-3 text-stone-700">
                 {points.map((point) => (
                   <li key={point} className="flex gap-3">
                     <Icon name="check" className="mt-0.5 size-5 shrink-0 text-emerald-700" />
-                    {point}
+                    {t(point)}
                   </li>
                 ))}
               </ul>
@@ -172,21 +173,21 @@ export default function Home() {
         </ul>
         <p className="mt-6 text-stone-700">
           Want to join as a hospital or store?{" "}
-          <Link href="/contact" className="font-semibold text-blood-700 underline">Contact the ministry</Link>
+          <Link href="/contact" className="font-semibold text-blood-700 underline">{t("Contact the ministry")}</Link>
         </p>
       </section>
 
       <section className={`${band} border-y border-stone-200 bg-white py-16`}>
         <div className="grid gap-10 lg:grid-cols-3">
-          <h2 className={heading}>Safe for donors and patients</h2>
+          <h2 className={heading}>{t("Safe for donors and patients")}</h2>
           <dl className="grid gap-x-10 gap-y-8 sm:grid-cols-2 lg:col-span-2">
             {TRUST.map(([icon, title, text]) => (
               <div key={title}>
                 <dt className="flex items-center gap-3 text-lg font-semibold">
                   <Icon name={icon} className="size-6 shrink-0 text-blood-700" />
-                  {title}
+                  {t(title)}
                 </dt>
-                <dd className="mt-2 text-stone-700">{text}</dd>
+                <dd className="mt-2 text-stone-700">{t(text)}</dd>
               </div>
             ))}
           </dl>
@@ -195,27 +196,27 @@ export default function Home() {
 
       <section id="faq" className="grid gap-x-10 gap-y-6 py-12 lg:grid-cols-3">
         <div>
-          <h2 className={heading}>Questions</h2>
+          <h2 className={heading}>{t("Questions")}</h2>
           <p className="mt-3 text-stone-700">
             Something else?{" "}
-            <Link href="/contact" className="font-semibold text-blood-700 underline">Contact us</Link>
+            <Link href="/contact" className="font-semibold text-blood-700 underline">{t("Contact us")}</Link>
           </p>
         </div>
         <div className="divide-y divide-stone-300 border-y border-stone-300 lg:col-span-2">
           {QUESTIONS.map(([question, answer]) => (
             <details key={question} name="faq" className="group/faq">
               <summary className="flex list-none items-center justify-between gap-4 py-5 text-lg font-medium transition hover:text-blood-700 [&::-webkit-details-marker]:hidden">
-                {question}
+                {t(question)}
                 <Icon name="chevron" className="size-5 shrink-0 text-stone-500 transition group-open/faq:rotate-180" />
               </summary>
-              <p className="max-w-2xl pb-6 text-stone-700">{answer}</p>
+              <p className="max-w-2xl pb-6 text-stone-700">{t(answer)}</p>
             </details>
           ))}
         </div>
       </section>
 
       <section id="about" className="grid gap-x-10 gap-y-4 border-t border-stone-300 py-12 text-stone-700 lg:grid-cols-3">
-        <h2 className={`${heading} text-stone-900`}>About us</h2>
+        <h2 className={`${heading} text-stone-900`}>{t("About us")}</h2>
         <p>
           Families often struggle to find blood when they need it most. ThraCoin is a hackathon
           project that lets hospitals keep track of their blood, helps donors come forward, and
@@ -229,8 +230,8 @@ export default function Home() {
 
       <section className={`${band} -mb-18 bg-blood-700 py-16 text-white`}>
         <div className="flex flex-wrap items-center justify-between gap-6">
-          <h2 className={heading}>Ready to help?</h2>
-          <Link href="/donate" className={donateButton}>Donate now</Link>
+          <h2 className={heading}>{t("Ready to help?")}</h2>
+          <Link href="/donate" className={donateButton}>{t("Donate now")}</Link>
         </div>
       </section>
     </>
@@ -239,6 +240,7 @@ export default function Home() {
 
 async function Totals() {
   await connection();
+  const t = await getTranslator();
   const { hospitals, stores, donations } = await publicTotals(await getDb());
   return (
     <dl className="relative z-10 -mt-14 grid grid-cols-3 rounded-2xl bg-white py-6 text-center shadow-lg">
@@ -248,7 +250,7 @@ async function Totals() {
         ["Medical stores", stores],
       ].map(([label, value]) => (
         <div key={label} className="flex flex-col-reverse justify-end border-stone-200 px-2 not-first:border-l">
-          <dt className="text-sm text-stone-600">{label}</dt>
+          <dt className="text-sm text-stone-600">{t(String(label))}</dt>
           <dd className="text-3xl font-semibold tabular-nums sm:text-4xl">{value}</dd>
         </div>
       ))}

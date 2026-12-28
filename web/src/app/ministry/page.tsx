@@ -8,12 +8,14 @@ import {
   markClaimPaidAction,
   mintAction,
   moveDonorAction,
+  refuseClaimAction,
   registerOrganizationAction,
   removeOrganizationAction,
 } from "@/app/actions";
 import { ActionForm } from "@/components/action-form";
 import { ActivityList } from "@/components/activity";
 import { StockExplorer } from "@/components/blood-stock";
+import { MonthChart } from "@/components/month-chart";
 import { AutoRefresh, Counter } from "@/components/live";
 import { Tabs } from "@/components/tabs";
 import { Todo } from "@/components/todo";
@@ -33,9 +35,9 @@ import {
 import { listActivity } from "@/lib/activity";
 import { listHospitalStock, type HospitalStock } from "@/lib/blood-bank";
 import { BLOOD_GROUPS, LOW_STOCK, type BloodGroup, type Stock } from "@/lib/blood-groups";
-import { chainRole, coinBalance } from "@/lib/chain";
+import { chainRole, coinBalance, hasRefunds } from "@/lib/chain";
 import { syncClaims } from "@/lib/chain-claims";
-import { countClaimedSales } from "@/lib/claims";
+import { countClaimedSales, refusalReasons } from "@/lib/claims";
 import { latestMessages } from "@/lib/contact";
 import { getDb } from "@/lib/db";
 import { countReadyDonors, listSentAlerts, type SentAlert } from "@/lib/find-blood";
@@ -43,6 +45,7 @@ import { listOrganizations, organizationNames, type Organization } from "@/lib/o
 import { feeWalletStatus } from "@/lib/relayer";
 import { findShortages, SOON_DAYS, type Level, type Shortage } from "@/lib/shortages";
 import { NETWORK_NAME, shortAddress } from "@/lib/thracoin";
+import { monthlyTotals } from "@/lib/trends";
 import { requireRole } from "@/lib/viewer";
 
 export const metadata: Metadata = { title: "Ministry | ThraCoin" };
@@ -71,7 +74,7 @@ function withChain<T extends Organization>(orgs: T[]): Promise<OnChain<T>[]> {
 async function Dashboard() {
   const { wallet } = await requireRole("admin");
   const db = await getDb();
-  const [hospitals, stores, claims, names, messages, laterStock, readyDonors, alerts, fees, activity] =
+  const [hospitals, stores, claims, names, messages, laterStock, readyDonors, alerts, fees, activity, months, reasons, canRefuse] =
     await Promise.all([
     listHospitalStock(db).then(withChain),
     listOrganizations(db, "store").then(withChain),
@@ -83,6 +86,9 @@ async function Dashboard() {
     listSentAlerts(db, null),
     feeWalletStatus(),
     listActivity(db, wallet),
+    monthlyTotals(db),
+    refusalReasons(db),
+    hasRefunds(),
   ]);
 
   const shortages = findShortages(hospitals, laterStock);
@@ -91,7 +97,7 @@ async function Dashboard() {
     0,
   );
   const claimedSales = await countClaimedSales(db);
-  const unpaid = claims.filter((claim) => !claim.paid);
+  const unpaid = claims.filter((claim) => !claim.paid && !claim.refused);
   const short = shortages.filter(({ level }) => level === "none" || level === "short").length;
   const unregistered = [...hospitals, ...stores].filter((org) => !org.registered).length;
   const withoutCoins = hospitals.filter((org) => org.registered && org.balance === 0).length;
@@ -152,6 +158,20 @@ async function Dashboard() {
       )}
                 <Section title="Blood stock by hospital">
                   <StockTable hospitals={hospitals} />
+                </Section>
+              </>
+            ),
+          },
+          {
+            id: "trends",
+            label: "Trends",
+            content: (
+              <>
+                <Section title="Donations per month" detail="Blood bags recorded by all hospitals in the last 12 months.">
+                  <MonthChart unit="donations" months={months.map(({ month, donations }) => ({ month, value: donations }))} />
+                </Section>
+                <Section title="Blood used per month" detail="Bags that hospitals gave to patients in the last 12 months.">
+                  <MonthChart unit="bags used" months={months.map(({ month, used }) => ({ month, value: used }))} />
                 </Section>
               </>
             ),
@@ -237,7 +257,7 @@ async function Dashboard() {
             <Empty>No claims yet.</Empty>
           ) : (
             <Table headings={["Claim", "Store", "Amount", "Proof", "Status"]}>
-              {claims.map(({ id, store, amount, paid }) => (
+              {claims.map(({ id, store, amount, paid, refused }) => (
                 <tr key={id}>
                   <td>#{id}</td>
                   <td>{names.get(store) ?? shortAddress(store)}</td>
@@ -254,7 +274,13 @@ async function Dashboard() {
                   <td>
                     {paid ? (
                       <Badge tone="good">Paid</Badge>
+                    ) : refused ? (
+                      <>
+                        <Badge tone="bad">Refused</Badge>
+                        <p className="mt-1 max-w-xs text-sm">{reasons.get(id)}</p>
+                      </>
                     ) : (
+                      <>
                       <ActionForm
                         action={markClaimPaidAction.bind(null, id)}
                         submitLabel="Mark as paid"
@@ -266,6 +292,21 @@ async function Dashboard() {
                         className=""
                         quiet
                       />
+                      {canRefuse && (
+                        <details className="mt-2">
+                          <summary className="text-sm font-medium text-blood-700">Refuse</summary>
+                          <ActionForm
+                            action={refuseClaimAction.bind(null, id)}
+                            submitLabel="Refuse claim"
+                            confirmText={`Refuse claim #${id} for ${amount} THRA? The store gets its coins back and can claim again. This can’t be undone.`}
+                            className="mt-2 grid gap-2"
+                            quiet
+                          >
+                            <Field label="Reason (the store sees it)" name="reason" required maxLength={300} />
+                          </ActionForm>
+                        </details>
+                      )}
+                      </>
                     )}
                   </td>
                 </tr>
