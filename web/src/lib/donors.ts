@@ -210,6 +210,15 @@ export async function listOffers(db: PGlite, hospitalId: number): Promise<Offer[
   return rows;
 }
 
+/** For a donor who did not come. An alert they answered then looks for another donor. */
+export async function removeOffer(db: PGlite, hospitalId: number, donorId: number): Promise<void> {
+  const { rows } = await db.query(
+    "delete from offers where donor_id = $1 and hospital_id = $2 returning donor_id",
+    [donorId, hospitalId],
+  );
+  if (rows.length === 0) throw new InputError("This offer is already gone.");
+}
+
 /** Says only whether each bag was used: never where, when or for whom. */
 export async function listOwnDonations(db: PGlite, donorId: number): Promise<OwnDonation[]> {
   const { rows } = await db.query<OwnDonation>(

@@ -13,11 +13,17 @@ import {
   recordTestResult,
   type Reward,
 } from "@/lib/blood-bank";
-import { HEALTH_CHECK, MINISTRY_MESSAGE, standardMessage, type BloodGroup } from "@/lib/blood-groups";
+import { HEALTH_CHECK, LOW_STOCK, MINISTRY_MESSAGE, standardMessage, type BloodGroup } from "@/lib/blood-groups";
 import { chainRole, currentBlock, findPayments, findProblem } from "@/lib/chain";
 import { saveMessage } from "@/lib/contact";
 import { getDb, type Db } from "@/lib/db";
-import { offerDonation, parseBloodGroup, registerDonor, updateDonor } from "@/lib/donors";
+import {
+  offerDonation,
+  parseBloodGroup,
+  registerDonor,
+  removeOffer,
+  updateDonor,
+} from "@/lib/donors";
 import { correctBloodGroup } from "@/lib/corrections";
 import { deferDonor, liftDeferral } from "@/lib/deferrals";
 import { confirmedId, correctId } from "@/lib/donor-id";
@@ -53,6 +59,7 @@ import {
 } from "@/lib/shop";
 import { findShortages, SOON_DAYS } from "@/lib/shortages";
 import { readAction, relay } from "@/lib/relayer";
+import { cancelTransfer, receiveBag, sendBag } from "@/lib/transfers";
 import type { SignedAction } from "@/lib/session";
 import type { Tx } from "@/lib/thracoin";
 import { getViewer, HOME, identify, SESSION_COOKIE, type Viewer } from "@/lib/viewer";
@@ -229,7 +236,8 @@ export async function alertShortageAction(group: string): Promise<Result> {
     }
     await sendAlert(db, null, {
       bloodGroup,
-      bags: null,
+      // For bags that expire soon, nothing is missing yet.
+      bags: Math.min(50, shortage.missing || LOW_STOCK),
       urgency: "week",
       message: MINISTRY_MESSAGE,
     });
@@ -400,6 +408,39 @@ export async function liftDeferralAction(id: number): Promise<Result> {
     const { org } = await as("hospital");
     await liftDeferral(db, org.id, wholeNumber(String(id), "Record"));
     return { message: "Ended. The usual waiting period still applies." };
+  });
+}
+
+export async function removeOfferAction(donorId: number): Promise<Result> {
+  return run(async (db) => {
+    const { org } = await as("hospital");
+    await removeOffer(db, org.id, wholeNumber(String(donorId), "Donor"));
+    return { message: "Removed from your list." };
+  });
+}
+
+export async function sendBagAction(form: FormData): Promise<Result> {
+  return run(async (db) => {
+    const { org } = await as("hospital");
+    const bag = wholeNumber(field(form, "bagId"), "Bag");
+    await sendBag(db, org.id, bag, wholeNumber(field(form, "toId"), "Hospital"));
+    return { message: "Sent. The other hospital confirms when it arrives." };
+  });
+}
+
+export async function receiveBagAction(id: number, safe: boolean): Promise<Result> {
+  return run(async (db) => {
+    const { org } = await as("hospital");
+    await receiveBag(db, org.id, wholeNumber(String(id), "Transfer"), safe === true);
+    return { message: safe === true ? "Bag added to your stock." : "Bag rejected. Dispose of it." };
+  });
+}
+
+export async function cancelTransferAction(id: number): Promise<Result> {
+  return run(async (db) => {
+    const { org } = await as("hospital");
+    await cancelTransfer(db, org.id, wholeNumber(String(id), "Transfer"));
+    return { message: "Cancelled. The bag is back in your stock." };
   });
 }
 

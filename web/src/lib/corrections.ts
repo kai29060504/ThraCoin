@@ -12,13 +12,14 @@ export type Reason = keyof typeof REASONS;
 
 export type Correction = {
   id: number;
-  donor: string;
+  /** Null if another hospital collected the bags. */
+  donor: string | null;
   oldGroup: BloodGroup;
   newGroup: BloodGroup;
   reason: Reason;
   hospital: string;
   madeOn: string;
-  /** This hospital's own bags that carried the old group. */
+  /** Bags this hospital collected or has, that carried the old group. */
   bags: { bagNumber: string; used: boolean }[];
 };
 
@@ -71,14 +72,15 @@ export async function correctBloodGroup(
 /** Corrections that affect bags of this hospital, whoever made them. */
 export async function listCorrections(db: PGlite, hospitalId: number): Promise<Correction[]> {
   const { rows } = await db.query<Correction>(
-    `select c.id, d.name as donor, c.old_group as "oldGroup", c.new_group as "newGroup", c.reason,
+    `select c.id, case when bool_or(x.hospital_id = $1) then d.name end as donor, c.old_group as "oldGroup", c.new_group as "newGroup", c.reason,
             h.name as hospital, to_char(c.created_at, 'YYYY-MM-DD') as "madeOn",
             json_agg(json_build_object('bagNumber', x.bag_number, 'used', x.used_at is not null)
                      order by x.id) as bags
      from group_corrections c
        join donors d on d.id = c.donor_id
        join organizations h on h.id = c.hospital_id
-       join donations x on x.donor_id = c.donor_id and x.hospital_id = $1
+       join donations x on x.donor_id = c.donor_id
+         and $1 in (x.hospital_id, coalesce(x.holder_id, x.hospital_id))
          and x.donated_at <= c.created_at
          and (x.used_at is null or x.used_at <= c.created_at)
      group by c.id, d.name, h.name order by c.id desc limit 20`,

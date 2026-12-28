@@ -97,6 +97,25 @@ export const SCHEMA = `
   alter table donations add column if not exists patient_group text;
   alter table donations add column if not exists cross_matched boolean not null default false;
 
+  -- The hospital that has the bag now. Null means the one that collected it (hospital_id), which
+  -- always stays the source and sends the reward.
+  alter table donations add column if not exists holder_id integer references organizations;
+  -- The alert that brought the donor, so that the alert still counts them after they donated.
+  alter table donations add column if not exists request_id integer references blood_requests;
+
+  -- Bags sent from one hospital to another. A bag on the way is nobody's stock.
+  create table if not exists transfers (
+    id integer generated always as identity primary key,
+    donation_id integer not null references donations,
+    from_id integer not null references organizations,
+    to_id integer not null references organizations,
+    sent_at timestamptz not null default now(),
+    ended_at timestamptz,
+    result text check (result in ('arrived', 'damaged', 'cancelled')),
+    check ((ended_at is null) = (result is null))
+  );
+  create unique index if not exists transfers_open on transfers (donation_id) where ended_at is null;
+
   -- Every correction of a tested blood group. Never changed or deleted.
   create table if not exists group_corrections (
     id integer generated always as identity primary key,

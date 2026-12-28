@@ -367,7 +367,12 @@ function DonorAlert({
   if (alert) {
     return (
       <div className="grid gap-2">
-        <p>Sent {alert.sentOn}. {alert.replies} {alert.replies === 1 ? "donor" : "donors"} replied.</p>
+        <p>
+          Sent {alert.sentOn}. {alert.replies} {alert.replies === 1 ? "donor" : "donors"} replied.
+          {alert.enough !== null && (alert.replies >= alert.enough
+            ? " That is enough, so donors no longer see it."
+            : ` It stops at ${alert.enough}.`)}
+        </p>
         <ActionForm
           action={closeShortageAlertAction.bind(null, alert.id)}
           submitLabel="Close alert"
@@ -397,7 +402,8 @@ function StockTable({ hospitals }: { hospitals: HospitalStock[] }) {
   return (
     <>
       <p className="mb-3 text-sm text-stone-600">
-        Usable bags only. Untested, rejected, used and expired bags are not counted. “Low” means fewer than {LOW_STOCK}.
+        Usable bags only. Untested, rejected, used and expired bags, and bags on
+        the way between hospitals, are not counted. “Low” means fewer than {LOW_STOCK}.
       </p>
       <Table headings={["Hospital", ...BLOOD_GROUPS, "Total"]}>
         {hospitals.map((hospital) => (

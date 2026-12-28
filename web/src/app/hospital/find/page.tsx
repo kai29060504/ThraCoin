@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import { closeAlertAction } from "@/app/actions";
 import { ActionForm } from "@/components/action-form";
 import { FindBlood } from "@/components/find-blood";
-import { Loading, PageTitle, Section, Table } from "@/components/ui";
+import { Badge, Loading, PageTitle, Section, Table } from "@/components/ui";
 import { URGENCY } from "@/lib/blood-groups";
 import { getDb } from "@/lib/db";
 import { ALERT_HOURS, listSentAlerts } from "@/lib/find-blood";
@@ -32,14 +32,21 @@ async function Content() {
         {alerts.length === 0 ? (
           <p>None.</p>
         ) : (
-          <Table headings={["Sent", "Patient's group", "Bags", "Needed", "Donors who replied", ""]}>
-            {alerts.map(({ id, sentOn, bloodGroup, bags, urgency, replies }) => (
+          <Table headings={["Sent", "Patient's group", "Bags", "Needed", "Donors who replied", "Status", ""]}>
+            {alerts.map(({ id, sentOn, bloodGroup, bags, urgency, replies, enough }) => (
               <tr key={id}>
                 <td>{sentOn}</td>
                 <td>{bloodGroup}</td>
                 <td>{bags}</td>
                 <td>{URGENCY[urgency]}</td>
-                <td>{replies}</td>
+                <td>{replies}{enough !== null && ` of ${enough}`}</td>
+                <td>
+                  {enough !== null && replies >= enough ? (
+                    <Badge tone="good">Enough donors</Badge>
+                  ) : (
+                    <Badge tone="wait">Asking donors</Badge>
+                  )}
+                </td>
                 <td>
                   <ActionForm
                     action={closeAlertAction.bind(null, id)}
@@ -53,7 +60,9 @@ async function Content() {
           </Table>
         )}
         <p className="mt-4 text-sm text-stone-600">
-          Alerts close by themselves: “{URGENCY.now}” after {ALERT_HOURS.now} hours, “{URGENCY.today}”
+          Donors stop seeing an alert when enough of them replied: half as many again as the bags
+          you need, because some can’t give when they arrive. If a donor doesn’t come, remove them
+          on your main page and the alert asks again. Alerts close by themselves: “{URGENCY.now}” after {ALERT_HOURS.now} hours, “{URGENCY.today}”
           after {ALERT_HOURS.today} hours and “{URGENCY.week}” after {ALERT_HOURS.week / 24} days.
         </p>
       </Section>

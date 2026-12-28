@@ -14,6 +14,7 @@ import {
   offerDonation,
   offeredHospital,
   registerDonor,
+  removeOffer,
   updateDonor,
   waitingUntil,
 } from "./donors.ts";
@@ -34,6 +35,7 @@ import {
   listOrganizations,
   removeOrganization,
 } from "./organizations.ts";
+import { cancelTransfer, listTransfers, receiveBag, sendBag } from "./transfers.ts";
 import { seedDemoData } from "./seed.ts";
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -78,7 +80,7 @@ before(async () => {
 });
 after(() => db.close());
 beforeEach(async () => {
-  await db.exec("truncate id_corrections, group_corrections, blood_requests, deferrals, offers, donations, donors, organizations restart identity cascade");
+  await db.exec("truncate transfers, id_corrections, group_corrections, blood_requests, deferrals, offers, donations, donors, organizations restart identity cascade");
   await addOrganization(db, "hospital", { name: "A", city: "X", wallet: wallet(100) });
   await addOrganization(db, "hospital", { name: "B", city: "Y", wallet: wallet(101) });
   [a, b] = (await listHospitalStock(db)).map((hospital) => hospital.id);
@@ -191,7 +193,7 @@ test("demo data is added once, and only to an empty database", async () => {
   await seedDemoData(db);
   assert.equal((await listHospitalStock(db)).length, 2);
 
-  await db.exec("truncate id_corrections, group_corrections, deferrals, blood_requests, offers, donations, donors, organizations restart identity cascade");
+  await db.exec("truncate transfers, id_corrections, group_corrections, deferrals, blood_requests, offers, donations, donors, organizations restart identity cascade");
   await seedDemoData(db);
   await seedDemoData(db);
   const hospitals = await listHospitalStock(db);
@@ -664,4 +666,108 @@ test("a hospital can correct a wrongly typed ID card, but not take another donor
   const { rows } = await db.query("select donor_id from id_corrections");
   assert.deepEqual(rows, [{ donor_id: donor.id }]);
   await donate(a, { wallet: wallet(3), bagNumber: "BAG-3", idNumber: "111111" });
+});
+
+test("an alert stops when enough donors reply, and still counts those who donated", async () => {
+  // 1 bag needs 2 replies.
+  await sendAlert(db, a, { ...alert, bags: 1, bloodGroup: "A+" });
+  const people = [await registered(1), await registered(2), await registered(3)];
+  const [{ id }] = await listDonorAlerts(db, people[0]);
+  const state = async () => {
+    const [sent] = await listSentAlerts(db, a);
+    return [sent.replies, sent.enough, (await listDonorAlerts(db, people[2])).length];
+  };
+  await answerAlert(db, people[0], id);
+  assert.deepEqual(await state(), [1, 2, 1]);
+  await answerAlert(db, people[1], id);
+  assert.deepEqual(await state(), [2, 2, 0]);
+  await rejects(answerAlert(db, people[2], id), /has enough donors/);
+
+  await donate(a, { sex: "female", bloodGroup: "A+" });
+  assert.deepEqual(await state(), [2, 2, 0]);
+  // Someone who does not come makes room for another donor.
+  await rejects(removeOffer(db, b, people[1].id), /already gone/);
+  await removeOffer(db, a, people[1].id);
+  assert.deepEqual(await state(), [1, 2, 1]);
+  await answerAlert(db, people[2], id);
+});
+
+test("a donation at another hospital does not count for the alert", async () => {
+  await sendAlert(db, a, { ...alert, bags: 1, bloodGroup: "A+" });
+  const donor = await registered(1);
+  await answerAlert(db, donor, (await listDonorAlerts(db, donor))[0].id);
+  await donate(b, { sex: "female", bloodGroup: "A+" });
+  assert.equal((await listSentAlerts(db, a))[0].replies, 0);
+});
+
+test("a bag on the way is nobody's stock, and joins the other hospital when it arrives", async () => {
+  await donate(a);
+  await donate(b, { wallet: wallet(2) }); // The same bag number is no problem.
+  const [bag] = await listBags(db, a);
+  const counts = async () => [(await stockOf(a))?.["O-"], (await stockOf(b))?.["O-"]];
+  await sendBag(db, a, bag.id, b);
+  assert.deepEqual(await counts(), [0, 1]);
+  assert.equal((await listBags(db, a))[0].status, "moving");
+  await rejects(sendBag(db, a, bag.id, b), /Only usable bags/);
+  for (const hospital of [a, b]) {
+    await rejects(markBagUsed(db, hospital, bag.id, use("P-1")), /not available/);
+    await rejects(recordTestResult(db, hospital, bag.id, false), /not here/);
+  }
+
+  const [transfer] = await listTransfers(db, b);
+  assert.deepEqual([transfer.incoming, transfer.hospital], [true, "A"]);
+  await rejects(receiveBag(db, a, transfer.id, true), /no longer on its way/);
+  await receiveBag(db, b, transfer.id, true);
+  await rejects(cancelTransfer(db, a, transfer.id), /already arrived/);
+  assert.deepEqual(await counts(), [0, 2]);
+  assert.deepEqual(await listTransfers(db, a), []);
+
+  await rejects(markBagUsed(db, a, bag.id, use("P-1")), /not available/);
+  await markBagUsed(db, b, bag.id, use("SECRET-PATIENT"));
+  const [atA] = await listBags(db, a);
+  const atB = (await listBags(db, b)).find((found) => found.id === bag.id)!;
+  // The donor stays with A, and the patient with B.
+  assert.deepEqual([atA.status, atA.sentTo, atA.donorName, atA.patientId], ["sent", "B", "Test Donor", null]);
+  assert.deepEqual([atB.status, atB.from, atB.donorName, atB.chainId], ["used", "A", null, null]);
+  assert.match((await getReward(db, a, bag.id)).chainId, /^0x/);
+  await rejects(getReward(db, b, bag.id), /no reward/);
+});
+
+test("a transfer can be cancelled, and a damaged bag is rejected", async () => {
+  await donate(a);
+  const [bag] = await listBags(db, a);
+  await sendBag(db, a, bag.id, b);
+  await rejects(cancelTransfer(db, b, (await listTransfers(db, a))[0].id), /already arrived/);
+  await cancelTransfer(db, a, (await listTransfers(db, a))[0].id);
+  assert.equal((await stockOf(a))?.["O-"], 1);
+  await sendBag(db, a, bag.id, b);
+  await receiveBag(db, b, (await listTransfers(db, b))[0].id, false);
+  assert.equal((await listBags(db, b))[0].status, "rejected");
+  assert.deepEqual([(await stockOf(a))?.["O-"], (await stockOf(b))?.["O-"]], [0, 0]);
+});
+
+test("only usable bags can be sent, and only to another active hospital", async () => {
+  await donateUntested(a);
+  const [bag] = await listBags(db, a);
+  await rejects(sendBag(db, a, bag.id, b), /Only usable bags/);
+  await recordTestResult(db, a, bag.id, true);
+  await rejects(sendBag(db, b, bag.id, a), /Only usable bags/);
+  await rejects(sendBag(db, a, bag.id, a), /another hospital/);
+  await removeOrganization(db, b);
+  await rejects(sendBag(db, a, bag.id, b), /another hospital/);
+});
+
+test("a blood group correction reaches the hospital that has the bag", async () => {
+  await donate(a);
+  const [bag] = await listBags(db, a);
+  await sendBag(db, a, bag.id, b);
+  const donor = (await findDonor(db, wallet(1)))!;
+  await correctBloodGroup(db, a, donor.id, { bloodGroup: "A+", reason: "retest" });
+  await receiveBag(db, b, (await listTransfers(db, b))[0].id, true);
+  assert.equal((await listBags(db, b))[0].status, "testing");
+  const [seen] = await listCorrections(db, b);
+  assert.deepEqual([seen.donor, seen.bags.length], [null, 1]);
+  assert.equal((await listCorrections(db, a))[0].donor, "Test Donor");
+  await recordTestResult(db, b, bag.id, true);
+  assert.equal((await stockOf(b))?.["A+"], 1);
 });

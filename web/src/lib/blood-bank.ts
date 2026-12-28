@@ -15,18 +15,27 @@ export type Bag = {
   chainId: string | null;
   bagNumber: string;
   bloodGroup: BloodGroup;
-  donorName: string;
+  /** Null for a bag that another hospital collected. */
+  donorName: string | null;
+  /** The hospital that collected the bag, if it was another one. */
+  from: string | null;
+  /** The hospital that has the bag now, if it is another one. */
+  sentTo: string | null;
   donatedOn: string;
   expiresOn: string;
   patientId: string | null;
   patientGroup: BloodGroup | null;
-  status: "testing" | "available" | "rejected" | "expired" | "used";
+  status: "testing" | "available" | "rejected" | "expired" | "used" | "moving" | "sent";
 };
 export type Reward = { chainId: string; donorWallet: string };
 
+/** The hospital that has the bag now. */
+export const HOLDER = "coalesce(d.holder_id, d.hospital_id)";
+const MOVING =
+  "exists (select 1 from transfers t where t.donation_id = d.id and t.ended_at is null)";
 // A bag needs passed lab tests, and can be used up to and including its expiry date.
-const USABLE =
-  "d.used_at is null and d.test_status = 'passed' and d.expires_on >= current_date";
+export const USABLE = `d.used_at is null and d.test_status = 'passed'
+  and d.expires_on >= current_date and not ${MOVING}`;
 
 /**
  * For the ministry: totals only, never donor or patient details.
@@ -35,10 +44,10 @@ const USABLE =
 export async function listHospitalStock(db: PGlite, daysAhead = 0): Promise<HospitalStock[]> {
   const hospitals = await listOrganizations(db, "hospital");
   const counts = await db.query<{ hospital_id: number; blood_group: BloodGroup; bags: number }>(
-    `select d.hospital_id, donors.blood_group, count(*)::int as bags
+    `select ${HOLDER} as hospital_id, donors.blood_group, count(*)::int as bags
      from donations d join donors on donors.id = d.donor_id
      where ${USABLE} and d.expires_on >= current_date + $1::int
-     group by d.hospital_id, donors.blood_group`,
+     group by 1, donors.blood_group`,
     [daysAhead],
   );
   const byId = new Map(
@@ -51,20 +60,31 @@ export async function listHospitalStock(db: PGlite, daysAhead = 0): Promise<Hosp
   return [...byId.values()];
 }
 
+/**
+ * Bags this hospital collected or has now. Donor details stay with the hospital that collected the
+ * bag, and patient details with the one that used it.
+ */
 export async function listBags(db: PGlite, hospitalId: number): Promise<Bag[]> {
   const { rows } = await db.query<Bag>(
-    `select d.id, d.chain_id as "chainId", d.bag_number as "bagNumber",
-            donors.blood_group as "bloodGroup", donors.name as "donorName",
+    `select d.id, case when d.hospital_id = $1 then d.chain_id end as "chainId", d.bag_number as "bagNumber",
+            donors.blood_group as "bloodGroup", case when d.hospital_id = $1 then donors.name end as "donorName",
+            case when d.hospital_id <> $1 then source.name end as "from",
+            case when ${HOLDER} <> $1 then holder.name end as "sentTo",
             to_char(d.donated_at, 'YYYY-MM-DD') as "donatedOn",
             to_char(d.expires_on, 'YYYY-MM-DD') as "expiresOn",
-            d.patient_id as "patientId", d.patient_group as "patientGroup",
-            case when d.used_at is not null then 'used'
+            case when ${HOLDER} = $1 then d.patient_id end as "patientId",
+            case when ${HOLDER} = $1 then d.patient_group end as "patientGroup",
+            case when ${HOLDER} <> $1 then 'sent'
+                 when d.used_at is not null then 'used'
                  when d.test_status = 'rejected' then 'rejected'
                  when d.expires_on < current_date then 'expired'
+                 when ${MOVING} then 'moving'
                  when d.test_status = 'testing' then 'testing'
                  else 'available' end as status
      from donations d join donors on donors.id = d.donor_id
-     where d.hospital_id = $1
+       join organizations source on source.id = d.hospital_id
+       join organizations holder on holder.id = ${HOLDER}
+     where $1 in (d.hospital_id, ${HOLDER})
      order by d.donated_at desc, d.id desc`,
     [hospitalId],
   );
@@ -150,8 +170,9 @@ export async function recordDonation(
 
     await tx.query(
       `insert into donations (chain_id, hospital_id, donor_id, bag_number, donated_at, expires_on,
-                              health_checked)
-       values ($1, $2, $3, $4, $5, $6, true)`,
+                              health_checked, request_id)
+       values ($1, $2, $3, $4, $5, $6, true,
+               (select request_id from offers where donor_id = $3 and hospital_id = $2))`,
       [chainId, hospitalId, donor.id, bagNumber, now, input.expiresOn],
     );
     await tx.query("delete from offers where donor_id = $1", [donor.id]);
@@ -176,7 +197,7 @@ export async function getReward(
 }
 
 /**
- * Records the lab result of one of this hospital's bags. A bag that passed can still be rejected
+ * Records the lab result of a bag that this hospital has. A bag that passed can still be rejected
  * later, but a rejected bag can never come back into stock.
  */
 export async function recordTestResult(
@@ -188,7 +209,7 @@ export async function recordTestResult(
   const { rows } = await db.query(
     `update donations d set test_status = $3, tested_at = now()
      from organizations h
-     where d.id = $1 and d.hospital_id = $2 and h.id = d.hospital_id and h.active
+     where d.id = $1 and h.id = $2 and h.id = ${HOLDER} and h.active and not ${MOVING}
        and d.used_at is null and d.test_status = any($4)
      returning d.id`,
     [
@@ -198,7 +219,7 @@ export async function recordTestResult(
       passed ? ["testing"] : ["testing", "passed"],
     ],
   );
-  if (rows.length === 0) throw new InputError("This bag already has a result or was used.");
+  if (rows.length === 0) throw new InputError("This bag already has a result, was used or is not here.");
 }
 
 /**
@@ -218,13 +239,13 @@ export async function markBagUsed(
     // Locks the donor too, so the blood group cannot be corrected in between.
     const { rows } = await tx.query<{ blood_group: BloodGroup }>(
       `select donors.blood_group from donations d
-         join donors on donors.id = d.donor_id join organizations h on h.id = d.hospital_id
-       where d.id = $1 and d.hospital_id = $2 and h.active and ${USABLE} for update of d, donors`,
+         join donors on donors.id = d.donor_id join organizations h on h.id = ${HOLDER}
+       where d.id = $1 and h.id = $2 and h.active and ${USABLE} for update of d, donors`,
       [bagId, hospitalId],
     );
     if (rows.length === 0) {
       throw new InputError(
-        "This bag is not available. It may be untested, rejected, used or expired.",
+        "This bag is not available. It may be untested, rejected, used, expired or not here.",
       );
     }
     if (!redCellDonors(patientGroup).includes(rows[0].blood_group)) {

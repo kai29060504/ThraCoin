@@ -27,6 +27,8 @@ export type SentAlert = {
   urgency: Urgency;
   sentOn: string;
   replies: number;
+  /** With this many replies, donors no longer see the alert. Null means no limit. */
+  enough: number | null;
 };
 export type DonorAlert = {
   id: number;
@@ -40,6 +42,12 @@ export type DonorAlert = {
 const OPEN = `not r.closed and r.created_at > now() - interval '1 hour' *
   case r.urgency when 'now' then ${ALERT_HOURS.now} when 'today' then ${ALERT_HOURS.today}
                  else ${ALERT_HOURS.week} end`;
+
+/** Donors who answered and still plan to come, or already came. */
+const REPLIES = `((select count(*) from offers o where o.request_id = r.id)
+  + (select count(*) from donations x where x.request_id = r.id))::int`;
+/** Half as many again as the bags needed, because some donors cannot give when they arrive. */
+const ENOUGH = "ceil(r.bags * 1.5)::int";
 
 export function parseUrgency(value: string): Urgency {
   if (!isUrgency(value)) throw new InputError("Choose how soon the blood is needed.");
@@ -167,7 +175,7 @@ export async function listSentAlerts(
   const { rows } = await db.query<SentAlert>(
     `select r.id, r.blood_group as "bloodGroup", r.bags, r.urgency,
             to_char(r.created_at, 'YYYY-MM-DD') as "sentOn",
-            (select count(*)::int from offers o where o.request_id = r.id) as replies
+            ${REPLIES} as replies, ${ENOUGH} as enough
      from blood_requests r
      where r.hospital_id is not distinct from $1::int and ${OPEN} order by r.id desc`,
     [hospitalId],
@@ -188,7 +196,8 @@ export async function listDonorAlerts(
   const { rows } = await db.query<DonorAlert>(
     `select r.id, h.name as hospital, h.city, r.urgency, r.message
      from blood_requests r left join organizations h on h.id = r.hospital_id and h.active
-     where ${OPEN} and case when r.hospital_id is null then r.blood_group = $3
+     where ${OPEN} and (r.bags is null or ${REPLIES} < ${ENOUGH})
+       and case when r.hospital_id is null then r.blood_group = $3
                             else h.id is not null and r.blood_group = any($1) end
      order by (lower(h.city) = lower($2)) desc nulls last,
               array_position(array['now', 'today', 'week'], r.urgency), r.id desc`,
@@ -208,7 +217,7 @@ export async function answerAlert(
   chosenHospitalId?: number,
 ): Promise<void> {
   if (!(await listDonorAlerts(db, donor)).some((alert) => alert.id === id)) {
-    throw new InputError("This alert is closed or no longer matches you.");
+    throw new InputError("This alert is closed, has enough donors or no longer matches you.");
   }
   const { rows } = await db.query<{ hospital_id: number | null }>(
     "select hospital_id from blood_requests where id = $1",
