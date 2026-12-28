@@ -50,3 +50,9 @@ SITE_URL=https://your-public-site
 ```
 
 `SITE_URL` adds a link to the donor page. Leave it out while the app runs only on your computer.
+
+## Donor ID cards
+
+Hospitals enter each donor's ID card number, so that one person cannot donate with two wallets.
+Only a code made with `DONOR_ID_KEY` is stored. `npm run setup:sepolia` creates that key in
+`.env.local` once. Keep a private backup: without it, no stored ID can be recognised again.

@@ -5,6 +5,7 @@ import { getReward, listBags, listHospitalStock, markBagUsed, recordDonation, re
 import { correctBloodGroup, listCorrections } from "./corrections.ts";
 import { openDb } from "./db.ts";
 import { deferDonor, liftDeferral, listDeferrals, listKnownDonors } from "./deferrals.ts";
+import { confirmedId, correctId, donorIdCode } from "./donor-id.ts";
 import {
   currentDeferral,
   findDonor,
@@ -48,7 +49,7 @@ let a: number;
 let b: number;
 
 /** Records a donation whose bag is still waiting for its lab tests. */
-function donateUntested(hospital: number, changes = {}, now = new Date()) {
+function donateUntested(hospital: number, changes: Partial<Parameters<typeof recordDonation>[2]> = {}, now = new Date()) {
   const input = {
     donorName: "Test Donor",
     wallet: wallet(1),
@@ -57,6 +58,7 @@ function donateUntested(hospital: number, changes = {}, now = new Date()) {
     bagNumber: "BAG-1",
     expiresOn: dateIn(35, now),
     healthChecked: true,
+    idNumber: `ID-${(changes.wallet ?? wallet(1)).slice(-8)}`, // Each wallet is another person.
     ...changes,
   };
   return recordDonation(db, hospital, input, now);
@@ -76,7 +78,7 @@ before(async () => {
 });
 after(() => db.close());
 beforeEach(async () => {
-  await db.exec("truncate group_corrections, blood_requests, deferrals, offers, donations, donors, organizations restart identity cascade");
+  await db.exec("truncate id_corrections, group_corrections, blood_requests, deferrals, offers, donations, donors, organizations restart identity cascade");
   await addOrganization(db, "hospital", { name: "A", city: "X", wallet: wallet(100) });
   await addOrganization(db, "hospital", { name: "B", city: "Y", wallet: wallet(101) });
   [a, b] = (await listHospitalStock(db)).map((hospital) => hospital.id);
@@ -189,7 +191,7 @@ test("demo data is added once, and only to an empty database", async () => {
   await seedDemoData(db);
   assert.equal((await listHospitalStock(db)).length, 2);
 
-  await db.exec("truncate group_corrections, deferrals, blood_requests, offers, donations, donors, organizations restart identity cascade");
+  await db.exec("truncate id_corrections, group_corrections, deferrals, blood_requests, offers, donations, donors, organizations restart identity cascade");
   await seedDemoData(db);
   await seedDemoData(db);
   const hospitals = await listHospitalStock(db);
@@ -614,4 +616,52 @@ test("only a hospital that knows the donor can correct a tested blood group", as
   await donate(a, { sex: "female", bloodGroup: "A+" });
   await rejects(correctBloodGroup(db, b, donor.id, change), /donor of this hospital/);
   assert.deepEqual(await listCorrections(db, a), []);
+});
+
+test("one ID card fits only one donor, even with a new wallet", async () => {
+  const idNumber = "1010-5 abc";
+  await donate(a, { idNumber }, daysAgo(200));
+  const second = { wallet: wallet(2), bagNumber: "BAG-2" };
+  // The same card in another style, at another hospital.
+  await rejects(donate(b, { ...second, idNumber: "10105ABC" }), /belongs to a donor with another wallet/);
+  assert.equal(await findDonor(db, wallet(2)), null); // Nothing is left behind.
+  await rejects(donate(b, { bagNumber: "BAG-2", idNumber: "999999" }), /does not match this wallet/);
+  await rejects(donate(b, { bagNumber: "BAG-2", idNumber: "12" }), /full ID card number/);
+  await donate(b, { bagNumber: "BAG-2", idNumber });
+});
+
+test("a blocked person cannot come back with another wallet", async () => {
+  const donor = await registered(1);
+  await offerDonation(db, donor, a);
+  await correctId(db, a, donor.id, "555555");
+  await deferDonor(db, a, donor.id, null);
+  await registered(2);
+  await rejects(
+    donate(b, { wallet: wallet(2), sex: "female", bloodGroup: "A+", idNumber: "555555" }),
+    /another wallet/,
+  );
+});
+
+test("the ID number is never stored, and its code depends on the secret key", async () => {
+  await donate(a, { idNumber: "SECRET123" });
+  const { rows } = await db.query("select * from donors");
+  assert.equal(JSON.stringify(rows).includes("SECRET123"), false);
+  const code = donorIdCode("SECRET123");
+  process.env.DONOR_ID_KEY = "another key";
+  assert.notEqual(donorIdCode("SECRET123"), code);
+  delete process.env.DONOR_ID_KEY;
+  assert.throws(() => confirmedId("SECRET123", "SECRET124"), /not the same/);
+});
+
+test("a hospital can correct a wrongly typed ID card, but not take another donor's", async () => {
+  await donate(a, { idNumber: "111111" });
+  await donate(a, { wallet: wallet(2), bagNumber: "BAG-2", idNumber: "222222" });
+  const donor = (await findDonor(db, wallet(1)))!;
+  await rejects(correctId(db, b, donor.id, "333333"), /donor of this hospital/);
+  await rejects(correctId(db, a, donor.id, "222222"), /another wallet/);
+  await rejects(correctId(db, a, donor.id, "111111"), /already/);
+  await correctId(db, a, donor.id, "333333");
+  const { rows } = await db.query("select donor_id from id_corrections");
+  assert.deepEqual(rows, [{ donor_id: donor.id }]);
+  await donate(a, { wallet: wallet(3), bagNumber: "BAG-3", idNumber: "111111" });
 });

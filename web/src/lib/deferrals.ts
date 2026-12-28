@@ -4,7 +4,7 @@ import { InputError } from "./input.ts";
 
 export const MAX_DEFERRAL_DAYS = 5 * 365;
 
-export type KnownDonor = { id: number; name: string; bloodGroup: BloodGroup };
+export type KnownDonor = { id: number; name: string; bloodGroup: BloodGroup; hasId: boolean };
 export type OwnDeferral = { id: number; name: string; until: string | null };
 
 /** Donors (d) who offered to come, donated or were deferred at hospital $1. */
@@ -15,7 +15,9 @@ export const KNOWN = `(exists (select 1 from offers o where o.donor_id = d.id an
 /** The only donors this hospital can defer. */
 export async function listKnownDonors(db: PGlite, hospitalId: number): Promise<KnownDonor[]> {
   const { rows } = await db.query<KnownDonor>(
-    `select d.id, d.name, d.blood_group as "bloodGroup" from donors d
+    `select d.id, d.name, d.blood_group as "bloodGroup",
+            d.id_code is not null as "hasId"
+     from donors d
      where ${KNOWN} order by lower(d.name), d.id`,
     [hospitalId],
   );

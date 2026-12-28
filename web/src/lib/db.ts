@@ -37,6 +37,10 @@ export const SCHEMA = `
   );
   -- Where to send blood alerts. Null means the donor does not want emails.
   alter table donors add column if not exists email text;
+  -- A keyed code of the donor's ID card number, see donor-id.ts. Never the number itself.
+  -- Null until a hospital has checked the card.
+  alter table donors add column if not exists id_code text;
+  create unique index if not exists donors_id_code on donors (id_code);
   -- Six digits the donor shows at a store. Every donor has a different one, and a typing
   -- mistake is unlikely to match someone else.
   alter table donors add column if not exists shop_code text
@@ -101,6 +105,14 @@ export const SCHEMA = `
     old_group text not null,
     new_group text not null,
     reason text not null check (reason in ('typing', 'retest')),
+    created_at timestamptz not null default now()
+  );
+
+  -- Who replaced a donor's ID card, and when. Never which number.
+  create table if not exists id_corrections (
+    id integer generated always as identity primary key,
+    donor_id integer not null references donors,
+    hospital_id integer not null references organizations,
     created_at timestamptz not null default now()
   );
 

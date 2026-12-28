@@ -1,5 +1,6 @@
 // Connects the app to the newest ThraCoin contract on Sepolia, and gives the app a fee wallet.
 // Run it after `npm run deploy:sepolia` in contracts/. It is safe to run again.
+import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { formatEther, JsonRpcProvider, Wallet } from "ethers";
 
@@ -33,6 +34,8 @@ if (!read("RPC_URL")) set("RPC_URL", "https://ethereum-sepolia-rpc.publicnode.co
 if (!read("THRACOIN_DATA_DIR")) set("THRACOIN_DATA_DIR", ".data/sepolia");
 // Made here and kept only in .env.local. It pays network fees and has no other rights.
 if (!read("RELAYER_PRIVATE_KEY")) set("RELAYER_PRIVATE_KEY", Wallet.createRandom().privateKey);
+// Protects donors' ID card numbers. If it is lost or changed, no stored ID can be recognised again.
+if (!read("DONOR_ID_KEY")) set("DONOR_ID_KEY", randomBytes(32).toString("hex"));
 writeFileSync(ENV, `${lines.filter((line) => line.trim()).join("\n")}\n`);
 
 const fees = new Wallet(read("RELAYER_PRIVATE_KEY")).address;

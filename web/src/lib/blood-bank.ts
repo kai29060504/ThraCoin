@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import { emptyStock, redCellDonors, type BloodGroup, type Stock } from "./blood-groups.ts";
+import { claimId } from "./donor-id.ts";
 import { checkWait, parseBloodGroup, parseSex } from "./donors.ts";
 import type { Sex } from "./eligibility.ts";
 import { InputError, required, walletAddress } from "./input.ts";
@@ -81,6 +82,8 @@ export async function recordDonation(
     bagNumber: string;
     expiresOn: string;
     healthChecked: boolean;
+    /** From the donor's ID card. Only a code of it is stored. */
+    idNumber: string;
   },
   now: Date = new Date(),
 ): Promise<Reward> {
@@ -142,6 +145,7 @@ export async function recordDonation(
         "Blood group or sex does not match this wallet's earlier record. Check both, and the wallet.",
       );
     }
+    await claimId(tx, donor.id, input.idNumber);
     await checkWait(tx, { id: donor.id, sex }, now);
 
     await tx.query(

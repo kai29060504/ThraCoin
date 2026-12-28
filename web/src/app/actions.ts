@@ -20,6 +20,7 @@ import { getDb, type Db } from "@/lib/db";
 import { offerDonation, parseBloodGroup, registerDonor, updateDonor } from "@/lib/donors";
 import { correctBloodGroup } from "@/lib/corrections";
 import { deferDonor, liftDeferral } from "@/lib/deferrals";
+import { confirmedId, correctId } from "@/lib/donor-id";
 import { emailDonors } from "@/lib/email";
 import {
   alertEmails,
@@ -327,6 +328,7 @@ export async function recordDonationAction(form: FormData): Promise<Result> {
       bloodGroup: field(form, "bloodGroup"),
       bagNumber: field(form, "bagNumber"),
       expiresOn: field(form, "expiresOn"),
+      idNumber: confirmedId(field(form, "idNumber"), field(form, "idNumberAgain")),
       healthChecked: Object.keys(HEALTH_CHECK).every((name) => form.get(name) === "on"),
     });
     return {
@@ -377,6 +379,19 @@ export async function correctBloodGroupAction(form: FormData): Promise<Result> {
         used > 0 && `Warning: ${bags(used)} from this donor already used. Tell the treating doctors.`,
       ].filter(Boolean).join(" "),
     };
+  });
+}
+
+export async function correctIdAction(form: FormData): Promise<Result> {
+  return run(async (db) => {
+    const { org } = await as("hospital");
+    await correctId(
+      db,
+      org.id,
+      wholeNumber(field(form, "donorId"), "Donor"),
+      confirmedId(field(form, "idNumber"), field(form, "idNumberAgain")),
+    );
+    return { message: "ID card saved." };
   });
 }
 

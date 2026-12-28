@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import {
   correctBloodGroupAction,
+  correctIdAction,
   deferDonorAction,
   liftDeferralAction,
   recordDonationAction,
@@ -197,6 +198,7 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/hospital">, "searchP
             <div key={chosen?.id ?? "new"} className="contents">
               <Field label="Donor name" name="donorName" required maxLength={100} defaultValue={chosen?.name} />
               <Field label="Donor wallet address" name="wallet" required placeholder="0x…" defaultValue={chosen?.wallet} />
+              <IdFields />
               <Select label="Sex" name="sex" required defaultValue={chosen?.sex ?? ""}>
                 <option value="male">Male (waits 90 days)</option>
                 <option value="female">Female (waits 120 days)</option>
@@ -228,7 +230,8 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/hospital">, "searchP
             </div>
           </ActionForm>
           <p className="mt-4 text-sm text-stone-600">
-            The donor receives {reward} THRA. Only wallet addresses and a random ID go on the
+            The ID number is not stored, only a protected code that recognises the same card again.
+            Always use the same kind of card. The donor receives {reward} THRA. Only wallet addresses and a random ID go on the
             blockchain.
           </p>
         </Section>
@@ -256,6 +259,28 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/hospital">, "searchP
                     </ActionForm>
                   )}
                 </Section>
+                <Section title="Add or correct an ID card">
+                  {knownDonors.length === 0 ? (
+                    <p>Donors who offered to donate or have donated here can be chosen here.</p>
+                  ) : (
+                    <ActionForm
+                      action={correctIdAction}
+                      submitLabel="Save ID card"
+                      confirmText="Do you have this donor’s ID card in front of you? The change is recorded."
+                    >
+                      <Select label="Donor" name="donorId" required>
+                        {knownDonors.map(({ id, name, hasId }) => (
+                          <option key={id} value={id}>{name} · {hasId ? "has ID" : "no ID yet"} · #{id}</option>
+                        ))}
+                      </Select>
+                      <IdFields />
+                    </ActionForm>
+                  )}
+                  <p className="mt-4 text-sm text-stone-600">
+                    Do this before you mark a donor without an ID as unable to donate. Otherwise they
+                    could register again with another wallet.
+                  </p>
+                </Section>
                 <Section title="Donor can’t donate">
                   {knownDonors.length === 0 ? (
                     <p>Donors who offered to donate or have donated here can be chosen here.</p>
@@ -266,8 +291,10 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/hospital">, "searchP
                       confirmText="Have you told the donor in private? They will get no alerts and can’t donate at any hospital until this ends."
                     >
                       <Select label="Donor" name="donorId" required>
-                        {knownDonors.map(({ id, name, bloodGroup }) => (
-                          <option key={id} value={id}>{name} · {bloodGroup} · #{id}</option>
+                        {knownDonors.map(({ id, name, bloodGroup, hasId }) => (
+                          <option key={id} value={id}>
+                            {name} · {bloodGroup}{hasId ? "" : " · no ID yet"} · #{id}
+                          </option>
                         ))}
                       </Select>
                       <Select label="How long" name="length" required>
@@ -394,6 +421,16 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/hospital">, "searchP
           { id: "activity", label: "Blockchain", content: <ActivityList activity={activity} /> },
         ]}
       />
+    </>
+  );
+}
+
+/** Typed twice, because a typing mistake would look like another person. */
+function IdFields() {
+  return (
+    <>
+      <Field label="ID card number" name="idNumber" required maxLength={40} />
+      <Field label="ID card number again" name="idNumberAgain" required maxLength={40} />
     </>
   );
 }
