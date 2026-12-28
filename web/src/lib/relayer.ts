@@ -60,6 +60,9 @@ async function send(action: SignedAction) {
 const callArgs = (action: SignedAction) =>
   [action.session, action.sessionSignature, action.request, action.requestSignature] as const;
 
+/** The action was sent, but it is not known yet whether it reached the blockchain. */
+export class PendingError extends InputError {}
+
 /** Sends a confirmed action and waits until it is on the blockchain. Returns its transaction hash. */
 export async function relay(action: SignedAction): Promise<string> {
   try {
@@ -71,7 +74,7 @@ export async function relay(action: SignedAction): Promise<string> {
       await sent.wait(1, 90_000);
     } catch (error) {
       if (!isError(error, "TIMEOUT")) throw error;
-      throw new InputError(
+      throw new PendingError(
         "The blockchain is slow. This was sent and may still go through. Check again in a few minutes.",
       );
     }

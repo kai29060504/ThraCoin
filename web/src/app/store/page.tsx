@@ -19,9 +19,23 @@ import { AutoRefresh, Counter } from "@/components/live";
 import { NumberInput } from "@/components/number-input";
 import { PhotoInput } from "@/components/photo-input";
 import { Tabs } from "@/components/tabs";
-import { Badge, Field, Figure, Loading, PageTitle, Section, Select, Table } from "@/components/ui";
+import { Todo } from "@/components/todo";
+import {
+  Badge,
+  Empty,
+  Field,
+  Figure,
+  Loading,
+  PageTitle,
+  PdfLink,
+  Section,
+  Select,
+  Table,
+} from "@/components/ui";
 import { listActivity } from "@/lib/activity";
-import { coinBalance, listClaims } from "@/lib/chain";
+import { coinBalance } from "@/lib/chain";
+import { syncClaims } from "@/lib/chain-claims";
+import { countClaimedSales, listClaimable, MAX_SALES } from "@/lib/claims";
 import { getDb } from "@/lib/db";
 import { CATEGORIES, LOW_ITEMS, listOrders, listProducts, stockLabel } from "@/lib/shop";
 import { requireRole } from "@/lib/viewer";
@@ -44,11 +58,19 @@ async function Dashboard() {
   const db = await getDb();
   const [balance, allClaims, products, orders, activity] = await Promise.all([
     coinBalance(wallet),
-    listClaims(),
+    syncClaims(db),
     listProducts(db, org.id),
     listOrders(db, { storeId: org.id }),
     listActivity(db, wallet),
   ]);
+  // After syncClaims, so that a claim that was just sent is not offered again.
+  const [toClaim, claimedSales] = await Promise.all([
+    listClaimable(db, org.id),
+    countClaimedSales(db),
+  ]);
+  const claimTotal = toClaim.reduce((sum, sale) => sum + sale.total, 0);
+  const handOver = orders.filter((order) => order.status === "paid").length;
+  const low = products.filter((product) => product.stock < LOW_ITEMS).length;
   const sold = products.reduce((sum, product) => sum + product.sold, 0);
   const claims = allClaims.filter((claim) => claim.store === wallet);
   const owed = claims.reduce((sum, claim) => sum + (claim.paid ? 0 : claim.amount), 0);
@@ -56,18 +78,25 @@ async function Dashboard() {
   return (
     <>
       <AutoRefresh />
-      <PageTitle title={org.name} detail={org.city} />
-      <dl className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <Figure label="Items sold" value={<Counter value={sold} />} />
-        <Figure label="Coins received from donors" value={<Counter value={balance} unit=" THRA" />} />
-        <Figure label="Claimed, waiting for payment" value={<Counter value={owed} unit=" THRA" />} />
-      </dl>
+      <PageTitle title={org.name} detail={`Medical store in ${org.city}`} />
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <Figure icon="shop" tab="items" label="Items sold" value={<Counter value={sold} />} />
+        <Figure icon="coin" tab="money" label="Coins received from donors" value={<Counter value={balance} unit=" THRA" />} />
+        <Figure icon="ministry" tab="money" label="Claimed, waiting for payment" value={<Counter value={owed} unit=" THRA" />} />
+      </div>
+      <Todo
+        tasks={[
+          { count: handOver, text: handOver === 1 ? "paid order to hand over" : "paid orders to hand over", tab: "sell", urgent: true },
+          { count: toClaim.length, text: `${toClaim.length === 1 ? "sale" : "sales"} you can claim money for: ${claimTotal} THRA`, tab: "money" },
+          { count: low, text: `${low === 1 ? "item is" : "items are"} low or out of stock`, tab: "items" },
+        ]}
+      />
       <Tabs
         tabs={[
           {
             id: "sell",
             label: "Sell",
-            count: orders.filter((order) => order.status === "paid").length,
+            count: handOver,
             content: (
               <>
       <Section title="Sell to a donor">
@@ -92,15 +121,15 @@ async function Dashboard() {
             <Field label="Quantity" name="quantity" type="number" max={999999999} defaultValue={1} required />
           </ActionForm>
         ) : (
-          <p>You have no items in stock.</p>
+          <Empty>You have no items in stock. Add them under “Items”.</Empty>
         )}
       </Section>
-      <Section title="Sales with ThraCoin">
-        <p className="mb-3 text-sm text-stone-600">
-          This updates by itself. Give the items only when it says “Paid”.
-        </p>
+      <Section
+        title="Sales with ThraCoin"
+        detail="This updates by itself. Give the items only when it says “Paid”."
+      >
         {orders.length === 0 ? (
-          <p>No sales yet.</p>
+          <Empty>No sales yet.</Empty>
         ) : (
           <Table headings={["Order", "Donor code", "Item", "Quantity", "Total", "Date", "Status"]}>
             {orders.map((order) => (
@@ -149,9 +178,20 @@ async function Dashboard() {
             label: "Items",
             content: (
               <>
+      <Section title="Add an item" detail="Donors see it at once." fold={products.length > 0}>
+        <ActionForm action={addProductAction} submitLabel="Add item">
+          <Field label="Item name" name="name" required maxLength={100} />
+          <Select label="Type" name="category" required>
+            {CATEGORIES.map((category) => <option key={category}>{category}</option>)}
+          </Select>
+          <Field label="Price (THRA)" name="price" type="number" min={1} max={999999999} required />
+          <Field label="Quantity in stock" name="stock" type="number" min={1} max={999999999} required />
+          <PhotoInput label="Photo (optional)" />
+        </ActionForm>
+      </Section>
       <Section title="Your items">
         {products.length === 0 ? (
-          <p>No items yet. Add your first one below.</p>
+          <Empty>No items yet. Add your first one above.</Empty>
         ) : (
           <FilterGrid
             switchLabel="Low or out of stock"
@@ -253,17 +293,6 @@ async function Dashboard() {
           other sales, damage or corrections.
         </p>
       </Section>
-      <Section title="Add an item">
-        <ActionForm action={addProductAction} submitLabel="Add item">
-          <Field label="Item name" name="name" required maxLength={100} />
-          <Select label="Type" name="category" required>
-            {CATEGORIES.map((category) => <option key={category}>{category}</option>)}
-          </Select>
-          <Field label="Price (THRA)" name="price" type="number" min={1} max={999999999} required />
-          <Field label="Quantity in stock" name="stock" type="number" min={1} max={999999999} required />
-          <PhotoInput label="Photo (optional)" />
-        </ActionForm>
-      </Section>
               </>
             ),
           },
@@ -273,32 +302,53 @@ async function Dashboard() {
             content: (
               <>
       <Section title="Claim money from the ministry">
-        {balance === 0 ? (
-          <p>No coins to claim. They appear here after a donor pays you.</p>
+        {toClaim.length === 0 ? (
+          <Empty>Nothing to claim. Sales appear here after the donor pays and you hand over the items.</Empty>
         ) : (
-          <ActionForm action={claimAction} submitLabel="Claim">
-            <Field
-              label="Amount (THRA)"
-              name="amount"
-              type="number"
-              min={1}
-              max={balance}
-              defaultValue={balance}
-              key={balance}
-              required
-            />
-          </ActionForm>
+          <>
+            <Table headings={["Order", "Paid", "Handed over", "Donor code", "Item", "Quantity", "Total"]}>
+              {toClaim.map((sale) => (
+                <tr key={sale.id}>
+                  <td>#{sale.id}</td>
+                  <td className="whitespace-nowrap">{sale.paidOn}</td>
+                  <td className="whitespace-nowrap">{sale.handedOverOn}</td>
+                  <td>{sale.shopCode}</td>
+                  <td>{sale.item}</td>
+                  <td>{sale.quantity}</td>
+                  <td className="whitespace-nowrap">{sale.total} THRA</td>
+                </tr>
+              ))}
+            </Table>
+            <p className="my-4 text-sm text-stone-600">
+              The ministry gets a PDF with these sales and checks it before paying you.
+              {toClaim.length === MAX_SALES && ` One claim has at most ${MAX_SALES} sales. Claim the rest after this one.`}
+            </p>
+            <div className="flex flex-wrap items-center gap-4">
+              <ActionForm
+                action={claimAction}
+                submitLabel={`Claim ${claimTotal} THRA`}
+                className=""
+              />
+              <PdfLink id="preview">Preview PDF</PdfLink>
+            </div>
+          </>
+        )}
+        {handOver > 0 && (
+          <p className="mt-4 text-sm text-stone-600">
+            Paid orders that you have not handed over yet are not included.
+          </p>
         )}
       </Section>
       <Section title="Your claims">
         {claims.length === 0 ? (
-          <p>None yet.</p>
+          <Empty>None yet.</Empty>
         ) : (
-          <Table headings={["Claim", "Amount", "Status"]}>
+          <Table headings={["Claim", "Amount", "Proof", "Status"]}>
             {claims.map(({ id, amount, paid }) => (
               <tr key={id}>
                 <td>#{id}</td>
                 <td>{amount} THRA</td>
+                <td>{claimedSales.has(id) ? <PdfLink id={id}>Open PDF</PdfLink> : "No sales list"}</td>
                 <td>{paid ? <Badge tone="good">Paid</Badge> : <Badge tone="wait">Waiting</Badge>}</td>
               </tr>
             ))}

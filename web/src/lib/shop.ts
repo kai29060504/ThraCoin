@@ -1,5 +1,6 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { InputError, required, wholeNumber } from "./input.ts";
+import { THRACOIN_ADDRESS } from "./thracoin.ts";
 
 export const CATEGORIES = ["Medicine", "Equipment", "Hygiene", "Other"] as const;
 /** Fewer than this many left is shown as low. */
@@ -242,7 +243,7 @@ export async function listOrders(
   const { rows } = await db.query<Order>(
     `select ${ORDER} from orders o join organizations s on s.id = o.store_id
        join donors d on d.id = o.donor_id
-     where o.${column} = $1 and o.status <> 'cancelled' order by o.id desc limit 50`,
+     where o.${column} = $1 and o.status <> 'cancelled' order by o.id desc limit 1000`,
     [id],
   );
   return rows;
@@ -283,8 +284,9 @@ export async function settleOrder(db: PGlite, id: number, payments: Payment[]): 
       ]);
       if (used.rows.length > 0) continue;
       await tx.query(
-        "update orders set status = 'paid', tx_hash = $2, log_index = $3 where id = $1",
-        [id, txHash, logIndex],
+        `update orders set status = 'paid', tx_hash = $2, log_index = $3, paid_at = now(),
+           contract = $4 where id = $1`,
+        [id, txHash, logIndex, THRACOIN_ADDRESS],
       );
       if (order.status === "cancelled") {
         // Cancelled while the payment was on its way: take the items out of stock again.
@@ -318,7 +320,7 @@ export async function cancelOrder(db: PGlite, id: number): Promise<void> {
 /** Records that the donor received what they paid for. */
 export async function handOver(db: PGlite, storeId: number, id: number): Promise<void> {
   const { rows } = await db.query(
-    `update orders set status = 'collected'
+    `update orders set status = 'collected', collected_at = now()
      where id = $1 and store_id = $2 and status = 'paid' returning id`,
     [id, storeId],
   );

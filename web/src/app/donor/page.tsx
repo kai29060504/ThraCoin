@@ -18,6 +18,7 @@ import { Tabs } from "@/components/tabs";
 import {
   Badge,
   BloodGroupField,
+  Empty,
   Field,
   Loading,
   PageTitle,
@@ -84,7 +85,7 @@ async function Dashboard() {
       <PageTitle title={`Hello, ${donor.name}`} detail={`Blood group ${donor.bloodGroup}`} />
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-5">
-        <section className="relative animate-rise overflow-hidden rounded-3xl bg-blood-700 p-6 text-white shadow-lg sm:p-8 lg:col-span-3">
+        <section className="relative animate-rise overflow-hidden rounded-2xl bg-blood-700 p-6 text-white shadow-lg sm:p-8 lg:col-span-3">
           <svg viewBox="0 0 200 200" aria-hidden="true" className="absolute -top-12 -right-14 size-44 sm:top-auto sm:-right-10 sm:-bottom-16 sm:size-72">
             <circle cx="100" cy="100" r="96" fill="var(--color-blood-800)" />
             <circle cx="100" cy="100" r="66" fill="var(--color-coin)" />
@@ -104,7 +105,7 @@ async function Dashboard() {
           </div>
         </section>
 
-        <section className="flex animate-rise items-center gap-6 rounded-3xl bg-white p-6 shadow-sm ring-1 ring-stone-900/5 lg:col-span-2">
+        <section className="flex animate-rise items-center gap-6 rounded-2xl bg-white p-6 shadow-sm ring-1 ring-stone-900/5 lg:col-span-2">
           <svg viewBox="0 0 100 100" className="size-32 shrink-0 -rotate-90" aria-hidden="true">
             <circle cx="50" cy="50" r="42" fill="none" stroke="#e7e5e4" strokeWidth="10" />
             <circle
@@ -142,7 +143,7 @@ async function Dashboard() {
       </div>
 
       {unconfirmed.map(({ id, hospital, donatedOn }) => (
-        <section key={id} className="flex animate-rise flex-wrap items-center gap-5 rounded-3xl bg-coin p-6 text-blood-950">
+        <section key={id} className="flex animate-rise flex-wrap items-center gap-5 rounded-2xl bg-coin p-6 text-blood-950">
           <div className="min-w-56 grow">
             <h2 className="text-lg font-semibold">Did you donate blood at {hospital}?</h2>
             <p>Recorded on {donatedOn}. Confirm it to get your ThraCoin.</p>
@@ -189,7 +190,7 @@ async function Dashboard() {
       )}
 
       {unpaid.map((order) => (
-        <section key={order.id} className="flex animate-rise flex-wrap items-center gap-5 rounded-3xl bg-coin p-6 text-blood-950">
+        <section key={order.id} className="flex animate-rise flex-wrap items-center gap-5 rounded-2xl bg-coin p-6 text-blood-950">
           <div className="min-w-56 grow">
             <h2 className="text-lg font-semibold">{order.store} asks you to pay</h2>
             <p>{order.quantity} × {order.item}</p>
@@ -208,9 +209,12 @@ async function Dashboard() {
             id: "items",
             label: "Medical items",
             content: (
-      <Section title="What you can get with ThraCoin">
+      <Section
+        title="What you can get with ThraCoin"
+        detail="To get an item, visit the store that has it. Some medicines need a prescription, which the store must check. Payments in ThraCoin can’t be refunded in the app."
+      >
         {items.length === 0 ? (
-          <p>No store has added items yet.</p>
+          <Empty>No store has added items yet.</Empty>
         ) : (
           <FilterGrid
             switchLabel="Only what I can afford"
@@ -240,10 +244,6 @@ async function Dashboard() {
             }))}
           />
         )}
-        <p className="mt-4 text-sm text-stone-600">
-          To get an item, visit the store that has it. Some medicines need a prescription, which the store must
-          check. Payments in ThraCoin can’t be refunded in the app.
-        </p>
       </Section>
             ),
           },
@@ -275,7 +275,7 @@ async function Dashboard() {
         </Section>
       <Section title="Your donations">
         {donations.length === 0 ? (
-          <p>None yet.</p>
+          <Empty>None yet. Your first donation will appear here.</Empty>
         ) : (
           <Table headings={["Date", "Hospital", "Your blood", "ThraCoin"]}>
             {donations.map(({ id, hospital, donatedOn, used, disputed }, i) => (
@@ -323,7 +323,7 @@ async function Dashboard() {
             content: (
               <Section title="Your purchases">
                 {orders.length === 0 ? (
-                  <p>None yet. Visit a store and show your shop code.</p>
+                  <Empty>None yet. Visit a store and show your shop code.</Empty>
                 ) : (
                   <Table headings={["Order", "Item", "Store", "Total", "Date", "Status"]}>
                     {orders.map((order) => (

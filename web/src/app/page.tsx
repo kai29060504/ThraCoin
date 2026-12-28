@@ -1,24 +1,92 @@
 import Link from "next/link";
+import { connection } from "next/server";
 import { Suspense } from "react";
 import { Compatibility } from "@/components/compatibility";
+import { Icon, type IconName } from "@/components/icons";
 import { getDb } from "@/lib/db";
+import { WAIT_DAYS } from "@/lib/eligibility";
 import { publicTotals } from "@/lib/organizations";
-import { connection } from "next/server";
 
-const STEPS = [
-  ["Offer to donate", "Register once, choose a hospital and wait for its staff to contact you."],
-  ["Give blood", "The hospital checks that you can donate safely and records your donation."],
-  ["Receive ThraCoin", "Every donation earns the same thank-you, whatever the amount of blood."],
-  ["Use your coins", "See what stores offer, then visit one and pay for medical supplies with ThraCoin."],
+const STEPS: [IconName, string, string][] = [
+  ["heart", "Offer to donate", "Register once and choose a hospital. Its staff will contact you."],
+  ["drop", "Give blood", "The hospital checks that you can donate safely and records your donation."],
+  ["coin", "Receive ThraCoin", "Confirm the donation on your page. Every donation earns the same thank-you."],
+  ["shop", "Use your coins", "Visit a medical store and pay for supplies with your coins."],
 ];
-const ICONS = [
-  "M12 21s-8-5-8-11a4.500 4.500 0 0 1 8-3 4.500 4.500 0 0 1 8 3c0 6-8 11-8 11Z",
-  "M12 3s-6 7-6 11a6 6 0 0 0 12 0c0-4-6-11-6-11Z",
-  "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm-3 6h6m-3 0v7",
-  "M4 9h16l-1 11H5L4 9Zm4 0a4 4 0 0 1 8 0m-4 3v5m-2.500-2.500h5",
+
+const ROLES: { icon: IconName; name: string; points: string[] }[] = [
+  {
+    icon: "building",
+    name: "Hospitals",
+    points: [
+      "See usable blood by group and expiry date",
+      "Search other hospitals and alert matching donors",
+      "Send bags to a hospital that needs them",
+    ],
+  },
+  {
+    icon: "shop",
+    name: "Medical stores",
+    points: [
+      "Show your items and stock to donors",
+      "Accept ThraCoin with the donor’s shop code",
+      "Claim your money with a PDF of every sale",
+    ],
+  },
+  {
+    icon: "ministry",
+    name: "The ministry",
+    points: [
+      "See which blood groups run low, and where",
+      "Ask donors for help before stock runs out",
+      "Check every store claim before paying it",
+    ],
+  },
 ];
+
+const TRUST: [IconName, string, string][] = [
+  ["users", "Donors are checked first", "Hospital staff check a donor’s ID card and health before every donation."],
+  ["flask", "Blood is tested", "A bag joins the stock only after the hospital records that it passed its lab tests."],
+  ["check", "Donors confirm", "Coins are given only when the donor confirms that they really donated."],
+  ["eyeOff", "Details stay private", "Names, blood groups and patient records are never put on the blockchain."],
+];
+
+const QUESTIONS: [string, string][] = [
+  [
+    "Can I donate?",
+    "You must be 18 or older. Before every donation, hospital staff check your weight, blood pressure and health history, and tell you if you should wait.",
+  ],
+  [
+    "How often can I donate?",
+    `Men can donate again after ${WAIT_DAYS.male} days and women after ${WAIT_DAYS.female} days. Your page counts the days for you.`,
+  ],
+  [
+    "What do I need to register?",
+    "A computer browser with the MetaMask wallet, and your phone number. The wallet is where you receive your coins. Bring your ID card to the hospital.",
+  ],
+  [
+    "Does it cost anything?",
+    "No. Registering, donating and confirming are free for you. The app pays the network fees.",
+  ],
+  [
+    "What can I do with ThraCoin?",
+    "Pay for medical supplies at the stores on ThraCoin. Coins can’t be sold or sent to other people.",
+  ],
+  [
+    "Who can see my details?",
+    "The hospital you choose sees your name, blood group, city and phone number. Patients never see who donated, and donors never see who was helped.",
+  ],
+  [
+    "What if I lose my wallet?",
+    "Contact the ministry with your ID card. If a hospital has recorded your card, your coins and donation history can be moved to a new wallet.",
+  ],
+];
+
 /** A band of colour across the whole screen. */
 const band = "mx-[calc(50%-50vw)] px-[max(1rem,calc(50vw-36rem+1rem))]";
+const heading = "text-3xl font-semibold tracking-tight text-balance sm:text-4xl";
+const donateButton =
+  "inline-block rounded-xl bg-coin px-7 py-3.5 text-lg font-semibold text-blood-950 transition hover:bg-white active:scale-[0.98]";
 
 export default function Home() {
   return (
@@ -30,22 +98,15 @@ export default function Home() {
               Help someone get the blood they need
             </h1>
             <p className="max-w-md text-lg text-blood-100">
-              ThraCoin connects blood donors with hospitals, and thanks every donor for giving.
+              ThraCoin connects blood donors with hospitals, and thanks every donor with coins for
+              medical supplies.
             </p>
             <div className="flex flex-wrap items-center gap-3">
-              <Link
-                href="/donate"
-                className="rounded-xl bg-coin px-7 py-3.5 text-lg font-semibold text-blood-950 transition hover:bg-white active:scale-[0.98]"
-              >
-                Donate now
-              </Link>
-              <Link href="#who" className="rounded-xl px-5 py-3.5 font-semibold ring-1 ring-white/40 transition hover:bg-white/10">
-                Who can I help?
+              <Link href="/donate" className={donateButton}>Donate now</Link>
+              <Link href="#how" className="rounded-xl px-5 py-3.5 font-semibold ring-1 ring-white/40 transition hover:bg-white/10">
+                How it works
               </Link>
             </div>
-            <p className="max-w-md text-sm text-blood-100">
-              Hospitals, medical stores and the ministry: connect your wallet above to open your page.
-            </p>
           </div>
           <Drop />
         </div>
@@ -55,42 +116,121 @@ export default function Home() {
         <Totals />
       </Suspense>
 
-      <section className="py-8">
-        <h2 className="mb-6 text-3xl font-semibold tracking-tight">How it works</h2>
-        <ol className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {STEPS.map(([title, text], i) => (
-            <li
-              key={title}
-              className="group rounded-3xl bg-white p-6 shadow-sm ring-1 ring-stone-900/5 transition duration-200 hover:-translate-y-1 hover:shadow-lg"
-            >
-              <span className="grid size-14 place-items-center rounded-2xl bg-blood-50 text-blood-700 transition group-hover:bg-blood-700 group-hover:text-white">
-                <svg viewBox="0 0 24 24" className="size-7" fill="none" stroke="currentColor" strokeWidth="1.800" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d={ICONS[i]} />
-                </svg>
+      <section id="how" className="py-12">
+        <h2 className={heading}>How it works</h2>
+        <ol className="mt-10 grid gap-x-8 sm:grid-cols-2 sm:gap-y-10 lg:grid-cols-4">
+          {STEPS.map(([icon, title, text], i) => (
+            <li key={title} className="relative flex gap-5 pb-8 last:pb-0 sm:block sm:pb-0">
+              {/* The line to the next step: down on phones, across on large screens. */}
+              {i < STEPS.length - 1 && (
+                <span
+                  aria-hidden="true"
+                  className="absolute top-14 bottom-0 left-7 w-px bg-blood-200 sm:hidden lg:top-7 lg:right-[-1.25rem] lg:bottom-auto lg:left-[4.25rem] lg:block lg:h-px lg:w-auto"
+                />
+              )}
+              <span className="grid size-14 shrink-0 place-items-center rounded-full bg-blood-700 text-white">
+                <Icon name={icon} />
               </span>
-              <h3 className="mt-5 text-lg font-semibold">{title}</h3>
-              <p className="mt-1 text-sm text-stone-700">{text}</p>
+              <div className="sm:mt-5">
+                <h3 className="text-lg font-semibold">{i + 1}. {title}</h3>
+                <p className="mt-1 text-stone-700">{text}</p>
+              </div>
             </li>
           ))}
         </ol>
       </section>
 
       <section id="who" className={`${band} bg-blood-950 py-16 text-white`}>
-        <h2 className="mb-8 text-3xl font-semibold tracking-tight">Who can your blood help?</h2>
+        <h2 className={`mb-8 ${heading}`}>Who can your blood help?</h2>
         <Compatibility />
       </section>
 
-      <section id="about" className="grid gap-x-12 gap-y-4 py-10 text-lg text-stone-700 lg:grid-cols-3">
-        <h2 className="text-3xl font-semibold tracking-tight text-stone-900">About us</h2>
+      <section id="roles" className="py-12">
+        <h2 className={heading}>One place for everyone who helps</h2>
+        <p className="mt-3 max-w-2xl text-lg text-stone-700">
+          Donors register themselves. The ministry adds hospitals and medical stores, who then
+          connect their wallet to open their page.
+        </p>
+        <ul className="mt-8 grid gap-4 lg:grid-cols-3">
+          {ROLES.map(({ icon, name, points }) => (
+            <li key={name} className="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-stone-900/5">
+              <h3 className="flex items-center gap-3 text-xl font-semibold">
+                <Icon name={icon} className="size-6 text-blood-700" />
+                {name}
+              </h3>
+              <ul className="mt-4 grid gap-3 text-stone-700">
+                {points.map((point) => (
+                  <li key={point} className="flex gap-3">
+                    <Icon name="check" className="mt-0.5 size-5 shrink-0 text-emerald-700" />
+                    {point}
+                  </li>
+                ))}
+              </ul>
+            </li>
+          ))}
+        </ul>
+        <p className="mt-6 text-stone-700">
+          Want to join as a hospital or store?{" "}
+          <Link href="/contact" className="font-semibold text-blood-700 underline">Contact the ministry</Link>
+        </p>
+      </section>
+
+      <section className={`${band} border-y border-stone-200 bg-white py-16`}>
+        <div className="grid gap-10 lg:grid-cols-3">
+          <h2 className={heading}>Safe for donors and patients</h2>
+          <dl className="grid gap-x-10 gap-y-8 sm:grid-cols-2 lg:col-span-2">
+            {TRUST.map(([icon, title, text]) => (
+              <div key={title}>
+                <dt className="flex items-center gap-3 text-lg font-semibold">
+                  <Icon name={icon} className="size-6 shrink-0 text-blood-700" />
+                  {title}
+                </dt>
+                <dd className="mt-2 text-stone-700">{text}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      </section>
+
+      <section id="faq" className="grid gap-x-10 gap-y-6 py-12 lg:grid-cols-3">
+        <div>
+          <h2 className={heading}>Questions</h2>
+          <p className="mt-3 text-stone-700">
+            Something else?{" "}
+            <Link href="/contact" className="font-semibold text-blood-700 underline">Contact us</Link>
+          </p>
+        </div>
+        <div className="divide-y divide-stone-300 border-y border-stone-300 lg:col-span-2">
+          {QUESTIONS.map(([question, answer]) => (
+            <details key={question} name="faq" className="group/faq">
+              <summary className="flex list-none items-center justify-between gap-4 py-5 text-lg font-medium transition hover:text-blood-700 [&::-webkit-details-marker]:hidden">
+                {question}
+                <Icon name="chevron" className="size-5 shrink-0 text-stone-500 transition group-open/faq:rotate-180" />
+              </summary>
+              <p className="max-w-2xl pb-6 text-stone-700">{answer}</p>
+            </details>
+          ))}
+        </div>
+      </section>
+
+      <section id="about" className="grid gap-x-10 gap-y-4 border-t border-stone-300 py-12 text-stone-700 lg:grid-cols-3">
+        <h2 className={`${heading} text-stone-900`}>About us</h2>
         <p>
           Families often struggle to find blood when they need it most. ThraCoin is a hackathon
           project that lets hospitals keep track of their blood, helps donors come forward, and
           gives the ministry a clear view of where stock is running low.
         </p>
         <p>
-          Coin rewards are recorded on a blockchain so they can be checked. Names, blood groups and
-          patient records are never put there. Donors and patients never see each other’s details.
+          Coin rewards are recorded on a blockchain so that they can be checked. Only wallet
+          addresses, amounts and random numbers go there.
         </p>
+      </section>
+
+      <section className={`${band} -mb-18 bg-blood-700 py-16 text-white`}>
+        <div className="flex flex-wrap items-center justify-between gap-6">
+          <h2 className={heading}>Ready to help?</h2>
+          <Link href="/donate" className={donateButton}>Donate now</Link>
+        </div>
       </section>
     </>
   );
@@ -100,13 +240,13 @@ async function Totals() {
   await connection();
   const { hospitals, stores, donations } = await publicTotals(await getDb());
   return (
-    <dl className="relative z-10 -mt-14 grid grid-cols-3 rounded-3xl bg-white py-6 text-center shadow-lg">
+    <dl className="relative z-10 -mt-14 grid grid-cols-3 rounded-2xl bg-white py-6 text-center shadow-lg">
       {[
         ["Donations recorded", donations],
         ["Hospitals", hospitals],
         ["Medical stores", stores],
       ].map(([label, value]) => (
-        <div key={label} className="flex flex-col-reverse border-stone-200 px-2 not-first:border-l">
+        <div key={label} className="flex flex-col-reverse justify-end border-stone-200 px-2 not-first:border-l">
           <dt className="text-sm text-stone-600">{label}</dt>
           <dd className="text-3xl font-semibold tabular-nums sm:text-4xl">{value}</dd>
         </div>

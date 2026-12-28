@@ -5,17 +5,37 @@ import type { ReactNode } from "react";
 
 export type Tab = { id: string; label: string; count?: number; content: ReactNode };
 
+function show(id: string) {
+  const query = new URLSearchParams(window.location.search);
+  query.set("tab", id);
+  query.delete("donor");
+  window.history.replaceState(null, "", `?${query}`);
+}
+
+/** Opens a tab from elsewhere on the page. */
+export function TabLink({ tab, className, children }: { tab: string; className?: string; children: ReactNode }) {
+  return (
+    <a
+      href={`?tab=${tab}`}
+      className={className}
+      onClick={(event) => {
+        event.preventDefault();
+        show(tab);
+        document.getElementById("tabs")?.scrollIntoView();
+      }}
+    >
+      {children}
+    </a>
+  );
+}
+
 /** The open tab is in the address (?tab=), so links and reloads keep it. */
 export function Tabs({ tabs }: { tabs: Tab[] }) {
   const wanted = useSearchParams().get("tab");
   const open = tabs.find((tab) => tab.id === wanted) ?? tabs[0];
 
-  function show(id: string) {
-    window.history.replaceState(null, "", `?tab=${id}`);
-  }
-
   return (
-    <div className="grid grid-cols-1 gap-6">
+    <div id="tabs" className="grid scroll-mt-16 grid-cols-1 gap-6">
       <div
         role="tablist"
         className="sticky top-16 z-20 -mx-4 flex gap-1 overflow-x-auto bg-[#f7f4f4]/95 px-4 py-2"

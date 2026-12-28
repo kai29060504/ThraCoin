@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import { closeAlertAction } from "@/app/actions";
 import { ActionForm } from "@/components/action-form";
 import { FindBlood } from "@/components/find-blood";
-import { Badge, Loading, PageTitle, Section, Table } from "@/components/ui";
+import { Badge, Empty, Loading, PageTitle, Section, Table } from "@/components/ui";
 import { URGENCY } from "@/lib/blood-groups";
 import { getDb } from "@/lib/db";
 import { ALERT_HOURS, listSentAlerts } from "@/lib/find-blood";
@@ -30,7 +30,7 @@ async function Content() {
       <FindBlood />
       <Section title="Your open alerts">
         {alerts.length === 0 ? (
-          <p>None.</p>
+          <Empty>No open alerts.</Empty>
         ) : (
           <Table headings={["Sent", "Patient's group", "Bags", "Needed", "Donors who replied", "Status", ""]}>
             {alerts.map(({ id, sentOn, bloodGroup, bags, urgency, replies, enough }) => (

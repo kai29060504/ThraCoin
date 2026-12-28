@@ -16,11 +16,26 @@ import { ActivityList } from "@/components/activity";
 import { StockExplorer } from "@/components/blood-stock";
 import { AutoRefresh, Counter } from "@/components/live";
 import { Tabs } from "@/components/tabs";
-import { Badge, Field, Figure, Loading, PageTitle, Section, Select, Table } from "@/components/ui";
+import { Todo } from "@/components/todo";
+import {
+  Badge,
+  Empty,
+  Field,
+  Figure,
+  Loading,
+  PagedList,
+  PageTitle,
+  PdfLink,
+  Section,
+  Select,
+  Table,
+} from "@/components/ui";
 import { listActivity } from "@/lib/activity";
 import { listHospitalStock, type HospitalStock } from "@/lib/blood-bank";
 import { BLOOD_GROUPS, LOW_STOCK, type BloodGroup, type Stock } from "@/lib/blood-groups";
-import { chainRole, coinBalance, listClaims } from "@/lib/chain";
+import { chainRole, coinBalance } from "@/lib/chain";
+import { syncClaims } from "@/lib/chain-claims";
+import { countClaimedSales } from "@/lib/claims";
 import { latestMessages } from "@/lib/contact";
 import { getDb } from "@/lib/db";
 import { countReadyDonors, listSentAlerts, type SentAlert } from "@/lib/find-blood";
@@ -60,7 +75,7 @@ async function Dashboard() {
     await Promise.all([
     listHospitalStock(db).then(withChain),
     listOrganizations(db, "store").then(withChain),
-    listClaims(),
+    syncClaims(db),
     organizationNames(db),
     latestMessages(db),
     listHospitalStock(db, SOON_DAYS),
@@ -75,21 +90,27 @@ async function Dashboard() {
     (sum, { stock }) => sum + BLOOD_GROUPS.reduce((n, group) => n + stock[group], 0),
     0,
   );
+  const claimedSales = await countClaimedSales(db);
   const unpaid = claims.filter((claim) => !claim.paid);
+  const short = shortages.filter(({ level }) => level === "none" || level === "short").length;
+  const unregistered = [...hospitals, ...stores].filter((org) => !org.registered).length;
+  const withoutCoins = hospitals.filter((org) => org.registered && org.balance === 0).length;
 
   return (
     <>
       <AutoRefresh seconds={20} />
-      <PageTitle title="Ministry dashboard" />
-      <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Figure label="Usable bags" value={<Counter value={bags} />} />
-        <Figure label="Blood groups to watch" value={<Counter value={shortages.length} />} />
-        <Figure label="Hospitals and stores" value={<Counter value={hospitals.length + stores.length} />} />
+      <PageTitle title="Ministry dashboard" detail="Blood stock, hospitals, stores and coins" />
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <Figure icon="bag" tab="blood" label="Usable bags" value={<Counter value={bags} />} />
+        <Figure icon="drop" tab="blood" label="Blood groups to watch" value={<Counter value={shortages.length} />} />
+        <Figure icon="building" tab="places" label="Hospitals and stores" value={<Counter value={hospitals.length + stores.length} />} />
         <Figure
+          icon="coin"
+          tab="coins"
           label="Owed to stores"
           value={<Counter value={unpaid.reduce((sum, claim) => sum + claim.amount, 0)} unit=" THRA" />}
         />
-      </dl>
+      </div>
       {fees && fees.balance < LOW_FEES && (
         <p className="rounded-2xl bg-amber-100 p-4 text-amber-950">
           The fee wallet is almost empty. Send test ETH on {NETWORK_NAME} to{" "}
@@ -102,6 +123,15 @@ async function Dashboard() {
           <code>npm run setup:sepolia</code> in the web folder.
         </p>
       )}
+
+      <Todo
+        tasks={[
+          { count: short, text: `blood ${short === 1 ? "group is" : "groups are"} short`, tab: "blood", urgent: true },
+          { count: unpaid.length, text: `store ${unpaid.length === 1 ? "claim" : "claims"} to check and pay`, tab: "coins" },
+          { count: unregistered, text: `${unregistered === 1 ? "hospital or store is" : "hospitals or stores are"} not registered on the blockchain yet`, tab: "places" },
+          { count: withoutCoins, text: `${withoutCoins === 1 ? "hospital has" : "hospitals have"} no coins left for donors`, tab: "coins" },
+        ]}
+      />
 
       <Tabs
         tabs={[
@@ -199,16 +229,28 @@ async function Dashboard() {
             <Field label="Amount (THRA)" name="amount" type="number" min={1} max={999999999} required />
           </ActionForm>
         </Section>
-        <Section title="Store claims">
+        <Section
+          title="Store claims"
+          detail="Open the PDF, check the sales and pay the store. Then mark the claim as paid."
+        >
           {claims.length === 0 ? (
-            <p>No claims yet.</p>
+            <Empty>No claims yet.</Empty>
           ) : (
-            <Table headings={["Claim", "Store", "Amount", "Status"]}>
+            <Table headings={["Claim", "Store", "Amount", "Proof", "Status"]}>
               {claims.map(({ id, store, amount, paid }) => (
                 <tr key={id}>
                   <td>#{id}</td>
                   <td>{names.get(store) ?? shortAddress(store)}</td>
                   <td>{amount} THRA</td>
+                  <td>
+                    {claimedSales.has(id) ? (
+                      <PdfLink id={id}>
+                        Open PDF ({claimedSales.get(id)} {claimedSales.get(id) === 1 ? "sale" : "sales"})
+                      </PdfLink>
+                    ) : (
+                      <Badge tone="bad">No sales list</Badge>
+                    )}
+                  </td>
                   <td>
                     {paid ? (
                       <Badge tone="good">Paid</Badge>
@@ -216,7 +258,11 @@ async function Dashboard() {
                       <ActionForm
                         action={markClaimPaidAction.bind(null, id)}
                         submitLabel="Mark as paid"
-                        confirmText="Have you already paid this store? This only records the payment."
+                        confirmText={
+                          claimedSales.has(id)
+                            ? `Did you check the PDF and pay the store for ${amount} THRA? This only records the payment.`
+                            : `This claim has no list of sales. Ask the store for proof first. Did you check it and pay for ${amount} THRA? This only records the payment.`
+                        }
                         className=""
                         quiet
                       />
@@ -264,16 +310,20 @@ async function Dashboard() {
             content: (
       <Section title="Contact messages">
         {messages.length === 0 ? (
-          <p>No messages yet.</p>
+          <Empty>No messages yet.</Empty>
         ) : (
-          <ul className="grid gap-4">
+          <PagedList size={8} className="divide-y divide-stone-200">
             {messages.map(({ id, name, email, message, sentOn }) => (
-              <li key={id} className="text-sm">
-                <p className="font-medium">{name} · {email} · {sentOn}</p>
-                <p className="break-words whitespace-pre-wrap text-stone-700">{message}</p>
+              <li key={id} className="py-4 text-sm first:pt-0">
+                <p className="flex flex-wrap items-baseline gap-x-3">
+                  <strong className="text-base font-semibold">{name}</strong>
+                  <a href={`mailto:${email}`} className="break-all text-blood-700 underline">{email}</a>
+                  <span className="text-stone-600 sm:ml-auto">{sentOn}</span>
+                </p>
+                <p className="mt-1 max-w-3xl break-words whitespace-pre-wrap text-stone-700">{message}</p>
               </li>
             ))}
-          </ul>
+          </PagedList>
         )}
       </Section>
             ),
@@ -423,7 +473,20 @@ function StockTable({ hospitals }: { hospitals: HospitalStock[] }) {
         Usable bags only. Untested, rejected, used and expired bags, and bags on
         the way between hospitals, are not counted. “Low” means fewer than {LOW_STOCK}.
       </p>
-      <Table headings={["Hospital", ...BLOOD_GROUPS, "Total"]}>
+      <Table
+        headings={["Hospital", ...BLOOD_GROUPS, "Total"]}
+        footer={
+        <tr className="font-semibold">
+          <th scope="row">All hospitals</th>
+          {BLOOD_GROUPS.map((group) => (
+            <td key={group} className="pl-2">
+              {hospitals.reduce((sum, hospital) => sum + hospital.stock[group], 0)}
+            </td>
+          ))}
+          <td>{hospitals.reduce((sum, hospital) => sum + total(hospital), 0)}</td>
+        </tr>
+        }
+      >
         {hospitals.map((hospital) => (
           <tr key={hospital.id}>
             <th scope="row" className="font-medium">{hospital.name}</th>
@@ -438,15 +501,6 @@ function StockTable({ hospitals }: { hospitals: HospitalStock[] }) {
             <td className="font-semibold">{total(hospital)}</td>
           </tr>
         ))}
-        <tr className="font-semibold">
-          <th scope="row">All hospitals</th>
-          {BLOOD_GROUPS.map((group) => (
-            <td key={group} className="pl-2">
-              {hospitals.reduce((sum, hospital) => sum + hospital.stock[group], 0)}
-            </td>
-          ))}
-          <td>{hospitals.reduce((sum, hospital) => sum + total(hospital), 0)}</td>
-        </tr>
       </Table>
     </>
   );

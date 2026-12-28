@@ -83,7 +83,7 @@ export async function listCorrections(db: PGlite, hospitalId: number): Promise<C
          and $1 in (x.hospital_id, coalesce(x.holder_id, x.hospital_id))
          and x.donated_at <= c.created_at
          and (x.used_at is null or x.used_at <= c.created_at)
-     group by c.id, d.name, h.name order by c.id desc limit 20`,
+     group by c.id, d.name, h.name order by c.id desc limit 500`,
     [hospitalId],
   );
   return rows;

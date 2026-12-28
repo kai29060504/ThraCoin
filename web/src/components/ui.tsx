@@ -1,16 +1,57 @@
 import type { ComponentProps, ReactNode } from "react";
+import { Icon, type IconName } from "@/components/icons";
 import { NumberInput } from "@/components/number-input";
+import { TabLink } from "@/components/tabs";
 import { BLOOD_GROUPS, type BloodGroup } from "@/lib/blood-groups";
+
+export { PagedList, ServerTable, Table } from "@/components/pages";
 
 const control =
   "mt-1.5 block w-full rounded-xl border border-stone-300 bg-white px-3 py-2.5 text-base transition hover:border-stone-400 sm:text-sm";
 
-export function Section({ title, children }: { title: string; children: ReactNode }) {
+const card = "min-w-0 animate-rise rounded-2xl bg-white shadow-sm ring-1 ring-stone-900/5";
+
+/** With `fold`, only the title shows until it is opened. For things that are rarely needed. */
+export function Section({
+  title,
+  detail,
+  fold = false,
+  children,
+}: {
+  title: string;
+  detail?: ReactNode;
+  fold?: boolean;
+  children: ReactNode;
+}) {
+  if (fold) {
+    return (
+      <details className={`group/fold ${card}`}>
+        <summary className="flex list-none items-center gap-4 rounded-2xl p-5 transition hover:bg-stone-50 sm:px-6 [&::-webkit-details-marker]:hidden">
+          <div className="grow">
+            <h2 className="text-lg font-semibold">{title}</h2>
+            {detail && <p className="mt-0.5 text-sm text-stone-600">{detail}</p>}
+          </div>
+          <Icon name="chevron" className="size-5 shrink-0 text-stone-500 transition group-open/fold:rotate-180" />
+        </summary>
+        <div className="border-t border-stone-200 p-5 sm:p-6">{children}</div>
+      </details>
+    );
+  }
   return (
-    <section className="min-w-0 animate-rise rounded-3xl bg-white p-5 shadow-sm ring-1 ring-stone-900/5 sm:p-6">
-      <h2 className="mb-4 text-lg font-semibold">{title}</h2>
-      {children}
+    <section className={`p-5 sm:p-6 ${card}`}>
+      <h2 className="text-lg font-semibold">{title}</h2>
+      {detail && <p className="mt-1 max-w-3xl text-sm text-stone-600">{detail}</p>}
+      <div className="mt-4">{children}</div>
     </section>
+  );
+}
+
+/** What to show in place of an empty list. */
+export function Empty({ children }: { children: ReactNode }) {
+  return (
+    <p className="rounded-xl border border-dashed border-stone-300 px-4 py-8 text-center text-sm text-stone-600">
+      {children}
+    </p>
   );
 }
 
@@ -80,7 +121,7 @@ export function Loading() {
     <div className="grid gap-6">
       <p className="sr-only">Loading…</p>
       {["h-24", "h-40", "h-64"].map((height) => (
-        <div key={height} className={`${height} animate-pulse rounded-3xl bg-stone-200/70`} />
+        <div key={height} className={`${height} animate-pulse rounded-2xl bg-stone-200/70`} />
       ))}
     </div>
   );
@@ -109,12 +150,48 @@ export function PageTitle({
   );
 }
 
-export function Figure({ label, value }: { label: string; value: ReactNode }) {
+/** An important number. With `tab`, it opens the tab with the details. */
+export function Figure({
+  label,
+  value,
+  icon,
+  tab,
+}: {
+  label: string;
+  value: ReactNode;
+  icon: IconName;
+  tab?: string;
+}) {
+  const content = (
+    <>
+      <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-blood-50 text-blood-700">
+        <Icon name={icon} className="size-5" />
+      </span>
+      <span className="flex min-w-0 flex-col-reverse">
+        <span className="text-sm text-stone-600">{label}</span>
+        <span className="text-2xl font-semibold tabular-nums">{value}</span>
+      </span>
+    </>
+  );
+  const box = `flex items-center gap-4 p-4 sm:p-5 ${card}`;
+  return tab ? (
+    <TabLink tab={tab} className={`transition hover:shadow-md hover:ring-blood-200 ${box}`}>{content}</TabLink>
+  ) : (
+    <div className={box}>{content}</div>
+  );
+}
+
+/** Opens a claim's PDF in a new tab. */
+export function PdfLink({ id, children }: { id: number | "preview"; children: ReactNode }) {
   return (
-    <div className="animate-rise rounded-3xl bg-white p-5 shadow-sm ring-1 ring-stone-900/5">
-      <dt className="text-sm text-stone-600">{label}</dt>
-      <dd className="mt-1 text-3xl font-semibold tabular-nums">{value}</dd>
-    </div>
+    <a
+      href={`/claims/${id}`}
+      target="_blank"
+      rel="noreferrer"
+      className="text-sm font-medium whitespace-nowrap text-blood-700 underline"
+    >
+      {children}
+    </a>
   );
 }
 
@@ -129,25 +206,6 @@ export function Badge({ tone, children }: { tone: keyof typeof BADGES; children:
     <span className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap ${BADGES[tone]}`}>
       {children}
     </span>
-  );
-}
-
-export function Table({ headings, children }: { headings: string[]; children: ReactNode }) {
-  return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-left text-sm [&_td]:py-3 [&_td]:pr-4 [&_th]:py-3 [&_th]:pr-4">
-        <thead className="text-stone-600">
-          <tr>
-            {headings.map((heading) => (
-              <th key={heading} scope="col" className="font-medium whitespace-nowrap">{heading}</th>
-            ))}
-          </tr>
-        </thead>
-        <tbody className="[&_tr]:border-t [&_tr]:border-stone-200 [&_tr]:transition-colors [&_tr:hover]:bg-stone-50">
-          {children}
-        </tbody>
-      </table>
-    </div>
   );
 }
 

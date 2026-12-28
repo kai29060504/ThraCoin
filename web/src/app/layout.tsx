@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { FeedbackProvider } from "@/components/feedback";
 import { Logo } from "@/components/icons";
+import { PublicOnly, SiteMenu } from "@/components/site-menu";
 import { ConnectWallet, SignOut } from "@/components/wallet-buttons";
 import { shortAddress } from "@/lib/thracoin";
 import { signedInWallet } from "@/lib/viewer";
@@ -25,12 +26,13 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             Demo for testing. Please do not enter real personal details.
           </p>
           <header className="sticky top-0 z-30 border-b border-stone-200 bg-white">
-            <nav className="mx-auto flex min-h-16 max-w-6xl flex-wrap items-center gap-x-5 gap-y-1 px-4 py-2 text-sm">
+            <nav className="mx-auto flex min-h-16 max-w-6xl items-center gap-x-2 sm:gap-x-5 px-4 py-2 text-sm">
               <Link href="/" className="flex items-center gap-2 text-lg font-semibold tracking-tight">
                 <Logo /> ThraCoin
               </Link>
-              <Link href="/#about" className="hidden hover:text-blood-700 sm:block">About us</Link>
-              <Link href="/contact" className="hidden hover:text-blood-700 sm:block">Contact us</Link>
+              <PublicOnly>
+                <SiteMenu />
+              </PublicOnly>
               <div className="ml-auto">
                 <Suspense>
                   <Account />
@@ -42,18 +44,50 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             {children}
           </main>
           <footer className="mt-10 bg-blood-950 text-sm text-blood-200">
-            <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 gap-y-3 px-4 py-8">
-              <span className="flex items-center gap-2 font-semibold text-white">
-                <Logo className="size-6" /> ThraCoin
-              </span>
-              <Link href="/#about" className="hover:text-white">About us</Link>
-              <Link href="/contact" className="hover:text-white">Contact us</Link>
-              <span className="sm:ml-auto">Not for emergencies. Call a hospital.</span>
+            <PublicOnly>
+              <div className="mx-auto grid max-w-6xl gap-10 px-4 py-12 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="lg:col-span-2">
+                  <p className="flex items-center gap-2 text-lg font-semibold text-white">
+                    <Logo className="size-7" /> ThraCoin
+                  </p>
+                  <p className="mt-3 max-w-sm">
+                    Connects blood donors and hospitals, and thanks every donor for giving.
+                  </p>
+                </div>
+                <FooterLinks
+                  title="Donors"
+                  links={[["/donate", "Donate now"], ["/#who", "Who can I help?"], ["/#faq", "Questions"]]}
+                />
+                <FooterLinks
+                  title="ThraCoin"
+                  links={[["/#how", "How it works"], ["/#about", "About us"], ["/contact", "Contact us"]]}
+                />
+              </div>
+            </PublicOnly>
+            <div className="mx-auto max-w-6xl px-4">
+              <p className="border-t border-white/15 py-5">
+                Not for emergencies. If someone needs blood urgently, call a hospital.
+              </p>
             </div>
           </footer>
         </FeedbackProvider>
       </body>
     </html>
+  );
+}
+
+function FooterLinks({ title, links }: { title: string; links: [string, string][] }) {
+  return (
+    <div>
+      <h2 className="font-semibold text-white">{title}</h2>
+      <ul className="mt-3 grid gap-2">
+        {links.map(([href, label]) => (
+          <li key={href}>
+            <Link href={href} className="hover:text-white hover:underline">{label}</Link>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 

@@ -21,13 +21,13 @@ export function ItemPhoto({
         width={400}
         height={300}
         unoptimized
-        className="aspect-4/3 w-full bg-white object-contain transition duration-300 group-hover:scale-105"
+        className="aspect-video w-full bg-white object-contain transition duration-300 group-hover:scale-105"
       />
     );
   }
   return (
-    <div className="grid aspect-4/3 w-full place-items-center bg-blood-50 text-blood-700">
-      <svg viewBox="0 0 30 30" className="size-20 transition duration-300 group-hover:scale-110" fill="none" stroke="currentColor" aria-hidden="true">
+    <div className="grid aspect-video w-full place-items-center bg-blood-50 text-blood-700">
+      <svg viewBox="0 0 30 30" className="size-16 transition duration-300 group-hover:scale-110" fill="none" stroke="currentColor" aria-hidden="true">
         <path d={DRAWINGS[item.category] ?? DRAWINGS.Other} strokeLinecap="round" strokeLinejoin="round" />
       </svg>
     </div>

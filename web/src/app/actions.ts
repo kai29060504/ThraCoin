@@ -23,6 +23,8 @@ import {
   movedTo,
   rewardState,
 } from "@/lib/chain";
+import { syncClaims } from "@/lib/chain-claims";
+import { claimNotSent, prepareClaim, startSendingClaim } from "@/lib/claims";
 import { saveMessage } from "@/lib/contact";
 import { getDb, type Db } from "@/lib/db";
 import {
@@ -68,7 +70,7 @@ import {
   type Payable,
 } from "@/lib/shop";
 import { findShortages, SOON_DAYS } from "@/lib/shortages";
-import { readAction, relay } from "@/lib/relayer";
+import { PendingError, readAction, relay } from "@/lib/relayer";
 import { cancelTransfer, receiveBag, sendBag } from "@/lib/transfers";
 import type { SignedAction } from "@/lib/session";
 import type { Tx } from "@/lib/thracoin";
@@ -185,11 +187,32 @@ export async function sendConfirmedAction(action: SignedAction): Promise<Result>
       throw new InputError("Connect your wallet again to do this.");
     }
     const { method, args } = readAction(String(action.request?.data));
-    const hash = await relay(action);
+    const hash =
+      method === "claimReimbursement"
+        ? await sendClaim(db, viewer, action, Number(args[0]))
+        : await relay(action);
     // It is already on the blockchain, so a problem here must not look like a failure.
     await saveActivity(db, viewer.wallet, hash, method, args).catch(console.error);
     return { hash };
   });
+}
+
+/** Only sends a claim that has a list of sales for the ministry to check. */
+async function sendClaim(db: Db, viewer: Viewer, action: SignedAction, amount: number) {
+  if (viewer.role !== "store") throw new InputError("Connect the right wallet to do this.");
+  const claim = await startSendingClaim(db, viewer.org.id, amount);
+  let hash: string;
+  try {
+    hash = await relay(action);
+  } catch (error) {
+    if (error instanceof InputError && !(error instanceof PendingError)) {
+      await claimNotSent(db, claim);
+    }
+    throw error;
+  }
+  // Pages do this too, so a problem here only delays the PDF.
+  await syncClaims(db).catch(console.error);
+  return hash;
 }
 
 // --- Anyone ---
@@ -732,13 +755,15 @@ export async function startSaleAction(form: FormData): Promise<Result> {
   });
 }
 
-export async function claimAction(form: FormData): Promise<Result> {
-  return run(async () => {
-    const { wallet: from } = await as("store");
-    const amount = wholeNumber(field(form, "amount"), "Amount");
+/** Claims all sales that were paid, handed over and not claimed before. */
+export async function claimAction(): Promise<Result> {
+  return run(async (db) => {
+    const { wallet: from, org } = await as("store");
+    const claims = await syncClaims(db);
+    const amount = await prepareClaim(db, org.id, claims[0]?.id ?? 0);
     return {
       tx: { from, method: "claimReimbursement", args: [amount] },
-      message: `Claimed ${amount} THRA from the ministry.`,
+      message: `Claimed ${amount} THRA. The ministry can now open the PDF.`,
     };
   });
 }

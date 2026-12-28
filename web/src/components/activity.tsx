@@ -1,18 +1,17 @@
-import { Section } from "@/components/ui";
+import { Empty, PagedList, Section } from "@/components/ui";
 import type { Activity } from "@/lib/activity";
 import { explorerLink, NETWORK_NAME, shortAddress } from "@/lib/thracoin";
 
 export function ActivityList({ activity }: { activity: Activity[] }) {
   return (
-    <Section title="Your blockchain activity">
-      <p className="mb-4 text-sm text-stone-600">
-        Everything you confirmed here is saved on {NETWORK_NAME}. The app sends it for you, so it
-        does not appear in MetaMask’s own activity list.
-      </p>
+    <Section
+      title="Your blockchain activity"
+      detail={`Everything you confirmed here is saved on ${NETWORK_NAME}. The app sends it for you, so it does not appear in MetaMask’s own activity list.`}
+    >
       {activity.length === 0 ? (
-        <p>Nothing yet.</p>
+        <Empty>Nothing yet.</Empty>
       ) : (
-        <ol className="grid gap-1">
+        <PagedList className="grid gap-1">
           {activity.map(({ hash, title, detail, at }) => {
             const link = explorerLink(hash);
             return (
@@ -33,7 +32,7 @@ export function ActivityList({ activity }: { activity: Activity[] }) {
               </li>
             );
           })}
-        </ol>
+        </PagedList>
       )}
     </Section>
   );

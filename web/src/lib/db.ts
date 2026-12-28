@@ -193,6 +193,28 @@ export const SCHEMA = `
   alter table orders add column if not exists sale_id text not null default
     ('0x' || replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', ''));
   create unique index if not exists orders_sale_id on orders (sale_id);
+  -- Null for sales from before these columns.
+  alter table orders add column if not exists paid_at timestamptz;
+  alter table orders add column if not exists collected_at timestamptz;
+  -- The contract that has the payment. Coins on an older contract cannot be claimed on a new one.
+  alter table orders add column if not exists contract text;
+
+  -- A store's claim, with the sales it is for. The blockchain has the claim itself.
+  create table if not exists claims (
+    id integer generated always as identity primary key,
+    store_id integer not null references organizations,
+    contract text not null,
+    -- Its number on the blockchain. Null until it is found there.
+    chain_id integer,
+    -- The newest claim on the blockchain when this was prepared. Its own number is higher.
+    after_chain_id integer not null,
+    amount integer not null check (amount > 0),
+    created_at timestamptz not null default now(),
+    sent_at timestamptz,
+    unique (contract, chain_id)
+  );
+  create unique index if not exists claims_open on claims (store_id) where chain_id is null;
+  alter table orders add column if not exists claim_id integer references claims;
 
   -- Links to what each wallet did on the blockchain.
   create table if not exists transactions (

@@ -21,7 +21,7 @@ export async function saveActivity(
 export async function listActivity(db: PGlite, wallet: string): Promise<Activity[]> {
   const { rows } = await db.query<Activity>(
     `select hash, title, detail, to_char(created_at at time zone 'UTC', 'YYYY-MM-DD HH24:MI') as at
-     from transactions where wallet = $1 order by created_at desc, hash limit 30`,
+     from transactions where wallet = $1 order by created_at desc, hash limit 500`,
     [wallet],
   );
   return rows;

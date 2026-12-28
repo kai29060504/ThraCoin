@@ -26,7 +26,7 @@ export async function saveMessage(
 export async function latestMessages(db: PGlite): Promise<ContactMessage[]> {
   const { rows } = await db.query<ContactMessage>(
     `select id, name, email, message, to_char(created_at, 'YYYY-MM-DD') as "sentOn"
-     from contact_messages order by id desc limit 20`,
+     from contact_messages order by id desc limit 500`,
   );
   return rows;
 }

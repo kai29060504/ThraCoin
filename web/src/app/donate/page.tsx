@@ -11,13 +11,36 @@ import { getViewer } from "@/lib/viewer";
 
 export const metadata: Metadata = { title: "Donate now | ThraCoin" };
 
+const NEXT = [
+  "Connect your wallet and fill in your details.",
+  "The hospital you choose calls you to agree on a time.",
+  "Bring your ID card. Staff check your health before you donate.",
+  "Confirm the donation on your page to receive your ThraCoin.",
+];
+
 export default function DonatePage() {
   return (
     <>
       <PageTitle title="Donate blood" detail="One donation can help more than one person." />
-      <Suspense fallback={<Loading />}>
-        <Registration />
-      </Suspense>
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-3">
+        <div className="grid min-w-0 gap-6 lg:col-span-2">
+          <Suspense fallback={<Loading />}>
+            <Registration />
+          </Suspense>
+        </div>
+        <Section title="What happens next">
+          <ol className="grid gap-4 text-sm text-stone-700">
+            {NEXT.map((text, i) => (
+              <li key={text} className="flex gap-3">
+                <span aria-hidden="true" className="grid size-7 shrink-0 place-items-center rounded-full bg-blood-50 font-semibold text-blood-700">
+                  {i + 1}
+                </span>
+                <span className="pt-1">{text}</span>
+              </li>
+            ))}
+          </ol>
+        </Section>
+      </div>
     </>
   );
 }
@@ -32,6 +55,13 @@ async function Registration() {
           that, you confirm everything here on the website.
         </p>
         <ConnectWallet />
+        <p className="mt-4 text-sm text-stone-600">
+          No wallet yet?{" "}
+          <a href="https://metamask.io/download" target="_blank" rel="noreferrer" className="font-medium text-blood-700 underline">
+            Get MetaMask
+          </a>
+          , a free browser extension, then come back and reload this page.
+        </p>
       </Section>
     );
   }
@@ -42,7 +72,7 @@ async function Registration() {
 
   const hospitals = await listOrganizations(await getDb(), "hospital");
   return (
-    <Section title="Your details">
+    <Section title="Your details" detail="Only the hospital you choose sees them.">
       <ActionForm action={registerDonorAction} submitLabel="Offer to donate">
         <Field label="Full name" name="name" required maxLength={100} />
         <Field label="Phone number" name="phone" type="tel" required maxLength={20} />

@@ -1,6 +1,9 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
+import { PageButtons, usePages } from "@/components/pages";
+
+const SIZE = 9;
 
 export type FilterItem = {
   id: number;
@@ -26,13 +29,19 @@ export function FilterGrid({ items, switchLabel }: { items: FilterItem[]; switch
       words.every((word) => item.text.toLowerCase().includes(word)),
   );
 
+  const { top, first, reset, buttons } = usePages(shown.length, SIZE);
+  const visible = new Set(shown.slice(first, first + SIZE));
+
   return (
-    <>
+    <div ref={top} className="scroll-mt-36">
       <div className="mb-5 flex flex-wrap items-center gap-3 text-sm">
         <input
           type="search"
           value={search}
-          onChange={(event) => setSearch(event.target.value)}
+          onChange={(event) => {
+            setSearch(event.target.value);
+            reset();
+          }}
           placeholder="Search items"
           aria-label="Search items"
           className="w-full rounded-xl border border-stone-300 px-4 py-2.5 text-base sm:w-60 sm:text-sm"
@@ -43,7 +52,10 @@ export function FilterGrid({ items, switchLabel }: { items: FilterItem[]; switch
               key={name}
               type="button"
               aria-pressed={name === category}
-              onClick={() => setCategory(name)}
+              onClick={() => {
+                setCategory(name);
+                reset();
+              }}
               className="rounded-full bg-stone-100 px-4 py-2 font-medium transition hover:bg-stone-200 aria-pressed:bg-blood-950 aria-pressed:text-white"
             >
               {name}
@@ -54,7 +66,10 @@ export function FilterGrid({ items, switchLabel }: { items: FilterItem[]; switch
           <input
             type="checkbox"
             checked={only}
-            onChange={(event) => setOnly(event.target.checked)}
+            onChange={(event) => {
+              setOnly(event.target.checked);
+              reset();
+            }}
             className="size-4 accent-blood-700"
           />
           {switchLabel}
@@ -66,13 +81,14 @@ export function FilterGrid({ items, switchLabel }: { items: FilterItem[]; switch
         {items.map((item) => (
           <li
             key={item.id}
-            hidden={!shown.includes(item)}
+            hidden={!visible.has(item)}
             className="group flex flex-col overflow-hidden rounded-2xl bg-white ring-1 ring-stone-200 transition duration-200 hover:-translate-y-1 hover:shadow-lg [&[hidden]]:hidden"
           >
             {item.card}
           </li>
         ))}
       </ul>
-    </>
+      <PageButtons {...buttons} />
+    </div>
   );
 }

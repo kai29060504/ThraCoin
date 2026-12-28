@@ -24,6 +24,7 @@ export const THRACOIN_ABI = [
   "function donationReward() view returns (uint256)",
   "function donations(bytes32) view returns (address hospital, address donor, uint64 timestamp, uint64 previousAt, bool confirmed, uint256 reward)",
   "function movedTo(address) view returns (address)",
+  "function paidSales(bytes32) view returns (bool)",
   "function claimCount() view returns (uint256)",
   "function claims(uint256) view returns (address store, uint256 amount, bool paid)",
   "function addHospital(address)",

@@ -20,33 +20,39 @@ import { BloodBags } from "@/components/blood-stock";
 import { UseBag } from "@/components/use-bag";
 import { AutoRefresh, Counter } from "@/components/live";
 import { Tabs } from "@/components/tabs";
+import { Todo } from "@/components/todo";
 import {
   Badge,
   BloodGroupField,
   buttonStyle,
+  Empty,
   Field,
   Figure,
   Loading,
   PageTitle,
   Section,
   Select,
+  ServerTable,
   Table,
 } from "@/components/ui";
 import { listActivity } from "@/lib/activity";
 import { listBags, MAX_SHELF_DAYS } from "@/lib/blood-bank";
-import { emptyStock, HEALTH_CHECK } from "@/lib/blood-groups";
+import { BLOOD_GROUPS, emptyStock, HEALTH_CHECK, LOW_STOCK } from "@/lib/blood-groups";
 import { coinBalance, donationReward, rewardState } from "@/lib/chain";
 import { listCorrections, REASONS } from "@/lib/corrections";
 import { getDb } from "@/lib/db";
 import { listDeferrals, listKnownDonors, MAX_DEFERRAL_DAYS } from "@/lib/deferrals";
 import { listOffers } from "@/lib/donors";
 import { listOrganizations } from "@/lib/organizations";
+import { pageFrom } from "@/lib/page-numbers";
+import { SOON_DAYS } from "@/lib/shortages";
 import { listTransfers } from "@/lib/transfers";
 import { requireRole } from "@/lib/viewer";
 
 export const metadata: Metadata = { title: "Hospital | ThraCoin" };
 
-const SHOWN = 50;
+/** Each record needs a look at the blockchain, so only one page of them is loaded. */
+const SHOWN = 10;
 const STATUS = {
   moving: { tone: "wait", label: "On the way" },
   sent: { tone: "plain", label: "Sent" },
@@ -67,7 +73,7 @@ export default function HospitalPage({ searchParams }: PageProps<"/hospital">) {
 }
 
 async function Dashboard({ searchParams }: Pick<PageProps<"/hospital">, "searchParams">) {
-  const { donor: chosenId } = await searchParams;
+  const { donor: chosenId, page: wantedPage } = await searchParams;
   const { org, wallet } = await requireRole("hospital");
   const db = await getDb();
   const [bags, offers, knownDonors, deferrals, corrections, transfers, hospitals, balance, reward, activity] = await Promise.all([
@@ -82,7 +88,8 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/hospital">, "searchP
     donationReward(),
     listActivity(db, wallet),
   ]);
-  const shown = bags.slice(0, SHOWN);
+  const page = pageFrom(wantedPage, bags.length, SHOWN);
+  const shown = bags.slice((page - 1) * SHOWN, page * SHOWN);
   const rewards = await Promise.all(
     shown.map(({ chainId }) => (chainId ? rewardState(chainId) : "none")),
   );
@@ -95,6 +102,8 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/hospital">, "searchP
   const stock = emptyStock();
   for (const bag of available) stock[bag.bloodGroup]++;
 
+  const low = BLOOD_GROUPS.filter((group) => stock[group] < LOW_STOCK).length;
+  const disputed = testing.filter((bag) => bag.disputed).length;
   const incoming = transfers.filter((transfer) => transfer.incoming);
   const outgoing = transfers.filter((transfer) => !transfer.incoming);
   const others = hospitals.filter(({ id }) => id !== org.id);
@@ -104,18 +113,29 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/hospital">, "searchP
   const chosen = offers.find((donor) => String(donor.id) === chosenId);
   const now = new Date().getTime();
   const dateIn = (days: number) => new Date(now + days * DAY_MS).toISOString().slice(0, 10);
+  const soon = available.filter((bag) => bag.expiresOn <= dateIn(SOON_DAYS)).length;
 
   return (
     <>
       <AutoRefresh />
-      <PageTitle title={org.name} detail={org.city}>
+      <PageTitle title={org.name} detail={`Hospital in ${org.city}`}>
         <Link href="/hospital/find" className={buttonStyle}>Find blood</Link>
       </PageTitle>
-      <dl className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <Figure label="Coins to give donors" value={<Counter value={balance} unit=" THRA" />} />
-        <Figure label="Usable bags" value={<Counter value={available.length} />} />
-        <Figure label="Donors waiting for you" value={<Counter value={offers.length} />} />
-      </dl>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <Figure icon="coin" label="Coins to give donors" value={<Counter value={balance} unit=" THRA" />} />
+        <Figure icon="bag" tab="stock" label="Usable bags" value={<Counter value={available.length} />} />
+        <Figure icon="users" tab="donors" label="Donors waiting for you" value={<Counter value={offers.length} />} />
+      </div>
+      <Todo
+        tasks={[
+          { count: disputed, text: `${disputed === 1 ? "bag has" : "bags have"} a donor who says it wasn’t them`, tab: "stock", urgent: true },
+          { count: soon, text: `usable ${soon === 1 ? "bag expires" : "bags expire"} within ${SOON_DAYS} days`, tab: "stock", urgent: true },
+          { count: low, text: `blood ${low === 1 ? "group is" : "groups are"} low: find more blood`, href: "/hospital/find" },
+          { count: testing.length, text: `${testing.length === 1 ? "bag is" : "bags are"} waiting for test results`, tab: "stock" },
+          { count: incoming.length, text: `${incoming.length === 1 ? "bag is" : "bags are"} on the way to you`, tab: "stock" },
+          { count: offers.length, text: `${offers.length === 1 ? "donor" : "donors"} offered to donate here`, tab: "donors" },
+        ]}
+      />
       <Tabs
         tabs={[
           {
@@ -201,7 +221,7 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/hospital">, "searchP
                 </Section>
         <Section title="Use a bag">
           {available.length === 0 ? (
-            <p>No usable bags in stock.</p>
+            <Empty>No usable bags in stock.</Empty>
           ) : (
             <UseBag
               bags={available.map((bag) => ({
@@ -217,7 +237,7 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/hospital">, "searchP
             The donor never sees the patient ID.
           </p>
         </Section>
-                <Section title="Send a bag to another hospital">
+                <Section fold={outgoing.length === 0} title="Send a bag to another hospital" detail="Agree with the other hospital first.">
                   {available.length === 0 || others.length === 0 ? (
                     <p>You need a usable bag and another hospital for this.</p>
                   ) : (
@@ -237,7 +257,7 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/hospital">, "searchP
                     </ActionForm>
                   )}
                   <p className="mt-4 text-sm text-stone-600">
-                    Agree with the other hospital first. The bag leaves your stock now and joins
+                    The bag leaves your stock now and joins
                     theirs when they confirm it. They see the bag, but not the donor’s name.
                   </p>
                   {outgoing.length > 0 && (
@@ -275,7 +295,7 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/hospital">, "searchP
               <>
       <Section title="Donors who offered to donate here">
         {offers.length === 0 ? (
-          <p>No offers right now.</p>
+          <Empty>No offers right now.</Empty>
         ) : (
           <Table headings={["Name", "Group (not confirmed)", "City", "Phone", "Answered an alert", ""]}>
             {offers.map((donor) => (
@@ -348,7 +368,7 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/hospital">, "searchP
           </p>
         </Section>
                 </div>
-                <Section title="Correct a blood group">
+                <Section fold title="Correct a blood group" detail="When a lab confirms a different group.">
                   {knownDonors.length === 0 ? (
                     <p>Donors who offered to donate or have donated here can be chosen here.</p>
                   ) : (
@@ -371,7 +391,7 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/hospital">, "searchP
                     </ActionForm>
                   )}
                 </Section>
-                <Section title="Add or correct an ID card">
+                <Section fold title="Add or correct an ID card" detail="For donors without one, or after a typing mistake.">
                   {knownDonors.length === 0 ? (
                     <p>Donors who offered to donate or have donated here can be chosen here.</p>
                   ) : (
@@ -393,7 +413,7 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/hospital">, "searchP
                     could register again with another wallet.
                   </p>
                 </Section>
-                <Section title="Donor can’t donate">
+                <Section fold title="Donor can’t donate" detail={`Stop a donor for a while or permanently.${deferrals.length > 0 ? ` ${deferrals.length} on the list now.` : ""}`}>
                   {knownDonors.length === 0 ? (
                     <p>Donors who offered to donate or have donated here can be chosen here.</p>
                   ) : (
@@ -483,12 +503,12 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/hospital">, "searchP
                   </Section>
                 )}
       <Section title="Donation records">
-        {bags.length > SHOWN && (
-          <p className="mb-3 text-sm text-stone-600">
-            Showing the latest {SHOWN} of {bags.length}.
-          </p>
-        )}
-        <Table headings={["Bag", "Group", "Donor", "Donated", "Expires", "Status", "Patient ID", "Reward"]}>
+        <ServerTable
+          headings={["Bag", "Group", "Donor", "Donated", "Expires", "Status", "Patient ID", "Reward"]}
+          page={page}
+          size={SHOWN}
+          total={bags.length}
+        >
           {shown.map((bag, i) => (
             <tr key={bag.id}>
               <td>{bag.bagNumber}</td>
@@ -529,7 +549,7 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/hospital">, "searchP
               </td>
             </tr>
           ))}
-        </Table>
+        </ServerTable>
       </Section>
               </>
             ),
