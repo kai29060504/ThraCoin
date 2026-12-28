@@ -5,13 +5,24 @@ import { cookies, headers } from "next/headers";
 import { saveActivity } from "@/lib/activity";
 import { completeSignIn, createSignIn, endSession, SESSION_MS } from "@/lib/auth";
 import { draftRequest, type Draft } from "@/lib/ai";
-import { getReward, markBagUsed, recordDonation, type Reward } from "@/lib/blood-bank";
-import { standardMessage } from "@/lib/blood-groups";
+import {
+  getReward,
+  listHospitalStock,
+  markBagUsed,
+  recordDonation,
+  recordTestResult,
+  type Reward,
+} from "@/lib/blood-bank";
+import { HEALTH_CHECK, MINISTRY_MESSAGE, standardMessage, type BloodGroup } from "@/lib/blood-groups";
 import { chainRole, currentBlock, findPayments, findProblem } from "@/lib/chain";
 import { saveMessage } from "@/lib/contact";
 import { getDb, type Db } from "@/lib/db";
-import { offerDonation, parseBloodGroup, registerDonor } from "@/lib/donors";
+import { offerDonation, parseBloodGroup, registerDonor, updateDonor } from "@/lib/donors";
+import { correctBloodGroup } from "@/lib/corrections";
+import { deferDonor, liftDeferral } from "@/lib/deferrals";
+import { emailDonors } from "@/lib/email";
 import {
+  alertEmails,
   answerAlert,
   closeAlert,
   findBlood,
@@ -39,6 +50,7 @@ import {
   takeStock,
   type Payable,
 } from "@/lib/shop";
+import { findShortages, SOON_DAYS } from "@/lib/shortages";
 import { readAction, relay } from "@/lib/relayer";
 import type { SignedAction } from "@/lib/session";
 import type { Tx } from "@/lib/thracoin";
@@ -175,7 +187,62 @@ export async function contactAction(form: FormData): Promise<Result> {
   });
 }
 
+/**
+ * Emails an alert that is already on the website, and says how that went. A problem here must
+ * not look like a failed alert, or it would be sent again.
+ */
+async function emailAlert(
+  db: Db,
+  hospital: { id: number; name: string } | null,
+  bloodGroup: BloodGroup,
+  message: string,
+): Promise<string> {
+  try {
+    const sent = await emailDonors(
+      await alertEmails(db, hospital?.id ?? null, bloodGroup),
+      `${hospital?.name ?? "The Ministry of Health"} is asking for blood donors`,
+      message,
+    );
+    if (sent === null) return "Emails are not set up, so donors see it only on this website.";
+    if (sent === 0) return "No matching donor has asked for emails.";
+    return `Emailed ${sent} ${sent === 1 ? "donor" : "donors"}.`;
+  } catch (error) {
+    console.error("Alert emails failed:", error instanceof Error ? error.message : error);
+    return "Some or all emails could not be sent, but donors can see it on this website.";
+  }
+}
+
 // --- Ministry ---
+
+/** Asks donors of a blood group that is short. The server checks that it really is. */
+export async function alertShortageAction(group: string): Promise<Result> {
+  return run(async (db) => {
+    await as("admin");
+    const bloodGroup = parseBloodGroup(group);
+    const shortage = findShortages(
+      await listHospitalStock(db),
+      await listHospitalStock(db, SOON_DAYS),
+    ).find((found) => found.group === bloodGroup);
+    if (!shortage || (shortage.missing === 0 && shortage.level !== "soon")) {
+      throw new InputError(`${bloodGroup} does not need more donors now.`);
+    }
+    await sendAlert(db, null, {
+      bloodGroup,
+      bags: null,
+      urgency: "week",
+      message: MINISTRY_MESSAGE,
+    });
+    return { message: `Alert sent. ${await emailAlert(db, null, bloodGroup, MINISTRY_MESSAGE)}` };
+  });
+}
+
+export async function closeShortageAlertAction(id: number): Promise<Result> {
+  return run(async (db) => {
+    await as("admin");
+    await closeAlert(db, null, wholeNumber(String(id), "Alert"));
+    return { message: "Closed." };
+  });
+}
 
 const ADD = { hospital: "addHospital", store: "addStore" } as const;
 const REMOVE = { hospital: "removeHospital", store: "removeStore" } as const;
@@ -260,11 +327,12 @@ export async function recordDonationAction(form: FormData): Promise<Result> {
       bloodGroup: field(form, "bloodGroup"),
       bagNumber: field(form, "bagNumber"),
       expiresOn: field(form, "expiresOn"),
+      healthChecked: Object.keys(HEALTH_CHECK).every((name) => form.get(name) === "on"),
     });
     return {
-      saved: "Donation recorded and added to stock.",
+      saved: "Donation recorded. The bag is waiting for its test results.",
       tx: rewardTx(wallet, reward),
-      message: "Donation recorded and ThraCoin sent to the donor.",
+      message: "Donation recorded and ThraCoin sent. The bag is waiting for its test results.",
     };
   });
 }
@@ -277,11 +345,70 @@ export async function sendRewardAction(donationId: number): Promise<Result> {
   });
 }
 
+export async function deferDonorAction(form: FormData): Promise<Result> {
+  return run(async (db) => {
+    const { org } = await as("hospital");
+    const length = field(form, "length");
+    if (length !== "until" && length !== "permanent") throw new InputError("Choose how long.");
+    await deferDonor(
+      db,
+      org.id,
+      wholeNumber(field(form, "donorId"), "Donor"),
+      length === "permanent" ? null : field(form, "until"),
+    );
+    return { message: "Saved. This donor gets no alerts and can't donate at any hospital." };
+  });
+}
+
+export async function correctBloodGroupAction(form: FormData): Promise<Result> {
+  return run(async (db) => {
+    const { org } = await as("hospital");
+    const { recheck, used } = await correctBloodGroup(
+      db,
+      org.id,
+      wholeNumber(field(form, "donorId"), "Donor"),
+      { bloodGroup: field(form, "bloodGroup"), reason: field(form, "reason") },
+    );
+    const bags = (n: number) => `${n} ${n === 1 ? "bag" : "bags"}`;
+    return {
+      message: [
+        "Blood group corrected.",
+        recheck > 0 && `${bags(recheck)} left the stock to be tested and labelled again.`,
+        used > 0 && `Warning: ${bags(used)} from this donor already used. Tell the treating doctors.`,
+      ].filter(Boolean).join(" "),
+    };
+  });
+}
+
+export async function liftDeferralAction(id: number): Promise<Result> {
+  return run(async (db) => {
+    const { org } = await as("hospital");
+    await liftDeferral(db, org.id, wholeNumber(String(id), "Record"));
+    return { message: "Ended. The usual waiting period still applies." };
+  });
+}
+
+export async function testResultAction(bagId: number, passed: boolean): Promise<Result> {
+  return run(async (db) => {
+    const { org } = await as("hospital");
+    await recordTestResult(db, org.id, wholeNumber(String(bagId), "Bag"), passed === true);
+    return {
+      message: passed === true
+        ? "Bag added to stock."
+        : "Bag rejected. Dispose of it. If the donor should not give blood, tell them in private and record it under Donors.",
+    };
+  });
+}
+
 export async function markBagUsedAction(form: FormData): Promise<Result> {
   return run(async (db) => {
     const { org } = await as("hospital");
     const bagId = wholeNumber(field(form, "bagId"), "Bag");
-    await markBagUsed(db, org.id, bagId, field(form, "patientId"));
+    await markBagUsed(db, org.id, bagId, {
+      patientId: field(form, "patientId"),
+      patientGroup: field(form, "patientGroup"),
+      crossMatched: form.get("crossMatched") === "on",
+    });
     return { message: "Bag marked as used." };
   });
 }
@@ -311,13 +438,16 @@ export async function findBloodAction(form: FormData): Promise<Result> {
 export async function sendAlertAction(form: FormData): Promise<Result> {
   return run(async (db) => {
     const { org } = await as("hospital");
+    const bloodGroup = parseBloodGroup(field(form, "bloodGroup"));
+    const message = field(form, "message").trim();
     await sendAlert(db, org.id, {
-      bloodGroup: parseBloodGroup(field(form, "bloodGroup")),
+      bloodGroup,
       bags: wholeNumber(field(form, "bags"), "Bags needed"),
       urgency: parseUrgency(field(form, "urgency")),
-      message: field(form, "message"),
+      message,
     });
-    return { message: "Alert sent. Donors who reply appear on your main page." };
+    const emailed = await emailAlert(db, org, bloodGroup, message);
+    return { message: `Alert sent. ${emailed} Donors who reply appear on your main page.` };
   });
 }
 
@@ -331,11 +461,30 @@ export async function closeAlertAction(id: number): Promise<Result> {
 
 // --- Donor ---
 
-export async function answerAlertAction(id: number): Promise<Result> {
+export async function answerAlertAction(id: number, form: FormData): Promise<Result> {
   return run(async (db) => {
     const { donor } = await as("donor");
-    await answerAlert(db, donor, wholeNumber(String(id), "Alert"));
+    const chosen = field(form, "hospitalId");
+    await answerAlert(
+      db,
+      donor,
+      wholeNumber(String(id), "Alert"),
+      chosen ? wholeNumber(chosen, "Hospital") : undefined,
+    );
     return { message: "Thank you. The hospital can now contact you." };
+  });
+}
+
+export async function updateDonorAction(form: FormData): Promise<Result> {
+  return run(async (db) => {
+    const { donor } = await as("donor");
+    await updateDonor(db, donor.id, {
+      bloodGroup: field(form, "bloodGroup"),
+      city: field(form, "city"),
+      phone: field(form, "phone"),
+      email: field(form, "email"),
+    });
+    return { message: "Saved." };
   });
 }
 
@@ -350,6 +499,7 @@ export async function registerDonorAction(form: FormData): Promise<Result> {
       bloodGroup: field(form, "bloodGroup"),
       city: field(form, "city"),
       phone: field(form, "phone"),
+      email: field(form, "email"),
       agreed: form.get("agreed") === "on",
     });
     const viewer = await identify(wallet);

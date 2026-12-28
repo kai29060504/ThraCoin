@@ -10,7 +10,7 @@ export type Db = PGlite;
  * Private data that must never go on the blockchain lives here.
  * One donation is one bag of blood, so both are stored in a single row.
  */
-const SCHEMA = `
+export const SCHEMA = `
   -- Hospitals and medical stores.
   create table if not exists organizations (
     id integer generated always as identity primary key,
@@ -35,6 +35,8 @@ const SCHEMA = `
     city text,
     phone text
   );
+  -- Where to send blood alerts. Null means the donor does not want emails.
+  alter table donors add column if not exists email text;
   -- Six digits the donor shows at a store. Every donor has a different one, and a typing
   -- mistake is unlikely to match someone else.
   alter table donors add column if not exists shop_code text
@@ -47,17 +49,21 @@ const SCHEMA = `
     created_at timestamptz not null default now()
   );
 
-  -- A hospital's request to matching donors. It never says anything about the patient.
+  -- A request to matching donors. It never says anything about the patient.
+  -- From a hospital, blood_group is the patient's, and donors with any suitable group match.
+  -- From the ministry (no hospital), it is the group that is short, and only that group matches.
   create table if not exists blood_requests (
     id integer generated always as identity primary key,
-    hospital_id integer not null references organizations,
+    hospital_id integer references organizations,
     blood_group text not null,
-    bags integer not null check (bags > 0),
+    bags integer check (bags > 0),
     urgency text not null check (urgency in ('now', 'today', 'week')),
     message text not null,
     created_at timestamptz not null default now(),
     closed boolean not null default false
   );
+  alter table blood_requests alter column hospital_id drop not null;
+  alter table blood_requests alter column bags drop not null;
   -- Set when the offer answers an alert.
   alter table offers add column if not exists request_id integer references blood_requests;
 
@@ -75,6 +81,38 @@ const SCHEMA = `
     patient_id text,
     unique (hospital_id, bag_number),
     check ((used_at is null) = (patient_id is null))
+  );
+  -- Lab tests. Only a bag that passed is stock. Why a bag was rejected is never stored here,
+  -- because it can be a donor's diagnosis. Bags from before this column still need a result.
+  alter table donations add column if not exists test_status text not null default 'testing'
+    check (test_status in ('testing', 'passed', 'rejected'));
+  alter table donations add column if not exists tested_at timestamptz;
+  -- Staff confirmed the health check. Its measurements stay in the hospital's own records.
+  alter table donations add column if not exists health_checked boolean not null default false;
+  -- What staff confirmed when a bag was used. Empty for bags used before this was asked.
+  alter table donations add column if not exists patient_group text;
+  alter table donations add column if not exists cross_matched boolean not null default false;
+
+  -- Every correction of a tested blood group. Never changed or deleted.
+  create table if not exists group_corrections (
+    id integer generated always as identity primary key,
+    donor_id integer not null references donors,
+    hospital_id integer not null references organizations,
+    old_group text not null,
+    new_group text not null,
+    reason text not null check (reason in ('typing', 'retest')),
+    created_at timestamptz not null default now()
+  );
+
+  -- Donors that a hospital found unable to donate. The reason is never stored here.
+  create table if not exists deferrals (
+    id integer generated always as identity primary key,
+    donor_id integer not null references donors,
+    hospital_id integer not null references organizations,
+    -- The first day the donor may give again. Null means permanent.
+    until date,
+    created_at timestamptz not null default now(),
+    lifted_at timestamptz
   );
 
   -- What medical stores sell. "stock" is what is available: unpaid orders are already taken off.

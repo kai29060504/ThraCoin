@@ -1,5 +1,5 @@
 import type { PGlite } from "@electric-sql/pglite";
-import { InputError, required } from "./input.ts";
+import { emailAddress, required } from "./input.ts";
 
 export type ContactMessage = {
   id: number;
@@ -14,8 +14,7 @@ export async function saveMessage(
   input: { name: string; email: string; message: string },
 ): Promise<void> {
   const name = required(input.name, "Name");
-  const email = required(input.email, "Email", 200);
-  if (!/^[^\s@]+@[^\s@]+$/.test(email)) throw new InputError("Enter a valid email address.");
+  const email = emailAddress(input.email);
   const message = required(input.message, "Message", 2000);
   await db.query("insert into contact_messages (name, email, message) values ($1, $2, $3)", [
     name,

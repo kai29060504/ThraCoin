@@ -1,7 +1,7 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { BLOOD_GROUPS, type BloodGroup } from "./blood-groups.ts";
 import { hasWaitedLongEnough, nextDonationDate, type Sex } from "./eligibility.ts";
-import { InputError, required } from "./input.ts";
+import { emailAddress, InputError, required } from "./input.ts";
 
 export type Donor = {
   id: number;
@@ -11,9 +11,14 @@ export type Donor = {
   bloodGroup: BloodGroup;
   city: string | null;
   phone: string | null;
+  /** Where to send blood alerts. Null means no emails. */
+  email: string | null;
   shopCode: string;
 };
-export type Offer = Donor & { answeredAlert: boolean };
+/** What a hospital sees. The email address is only for alerts, so it is left out. */
+export type Offer = Omit<Donor, "email"> & { answeredAlert: boolean };
+/** `until` is the first day the donor may give again, or null if that is never. */
+export type Deferral = { until: string | null; hospital: string };
 export type OwnDonation = { id: number; chainId: string | null; donatedOn: string; used: boolean };
 
 const COLUMNS = `donors.id, donors.wallet, donors.name, donors.sex,
@@ -31,10 +36,18 @@ export function parseBloodGroup(value: string): BloodGroup {
 }
 
 export async function findDonor(db: PGlite, wallet: string): Promise<Donor | null> {
-  const { rows } = await db.query<Donor>(`select ${COLUMNS} from donors where wallet = $1`, [
-    wallet,
-  ]);
+  const { rows } = await db.query<Donor>(
+    `select ${COLUMNS}, donors.email from donors where wallet = $1`,
+    [wallet],
+  );
   return rows[0] ?? null;
+}
+
+function parseContact(input: { city: string; phone: string; email: string }) {
+  const city = required(input.city, "City");
+  const phone = required(input.phone, "Phone number", 20);
+  if (!/^\+?[\d\s()-]{7,20}$/.test(phone)) throw new InputError("Enter a valid phone number.");
+  return { city, phone, email: input.email.trim() ? emailAddress(input.email) : null };
 }
 
 /** `wallet` must come from a signed-in session, so nobody can register someone else's. */
@@ -47,26 +60,54 @@ export async function registerDonor(
     bloodGroup: string;
     city: string;
     phone: string;
+    email: string;
     agreed: boolean;
   },
 ): Promise<void> {
   const name = required(input.name, "Name");
   const sex = parseSex(input.sex);
   const bloodGroup = parseBloodGroup(input.bloodGroup);
-  const city = required(input.city, "City");
-  const phone = required(input.phone, "Phone number", 20);
-  if (!/^\+?[\d\s()-]{7,20}$/.test(phone)) throw new InputError("Enter a valid phone number.");
+  const { city, phone, email } = parseContact(input);
   if (!input.agreed) throw new InputError("Please confirm your age and agree to share your details.");
 
   await db.transaction(async (tx) => {
     const org = await tx.query("select 1 from organizations where active and wallet = $1", [wallet]);
     if (org.rows.length > 0) throw new InputError("This wallet belongs to a hospital or store.");
     const { rows } = await tx.query(
-      `insert into donors (wallet, name, sex, blood_group, city, phone)
-       values ($1, $2, $3, $4, $5, $6) on conflict (wallet) do nothing returning id`,
-      [wallet, name, sex, bloodGroup, city, phone],
+      `insert into donors (wallet, name, sex, blood_group, city, phone, email)
+       values ($1, $2, $3, $4, $5, $6, $7) on conflict (wallet) do nothing returning id`,
+      [wallet, name, sex, bloodGroup, city, phone, email],
     );
     if (rows.length === 0) throw new InputError("This wallet is already registered.");
+  });
+}
+
+/**
+ * The donor's own changes. The blood group is fixed after the first donation, because it was
+ * tested by then and labels the donor's bags. An empty `bloodGroup` leaves it as it is.
+ */
+export async function updateDonor(
+  db: PGlite,
+  donorId: number,
+  input: { bloodGroup: string; city: string; phone: string; email: string },
+): Promise<void> {
+  const { city, phone, email } = parseContact(input);
+  const wanted = input.bloodGroup ? parseBloodGroup(input.bloodGroup) : null;
+  await db.transaction(async (tx) => {
+    // Locked like recordDonation does, so a donation cannot be recorded in between.
+    const { rows } = await tx.query<{ blood_group: BloodGroup; donated: boolean }>(
+      `select blood_group, exists (select 1 from donations where donor_id = donors.id) as donated
+       from donors where id = $1 for update`,
+      [donorId],
+    );
+    const bloodGroup = wanted ?? rows[0].blood_group;
+    if (rows[0].donated && bloodGroup !== rows[0].blood_group) {
+      throw new InputError("A hospital has tested your blood group, so it can no longer be changed.");
+    }
+    await tx.query(
+      "update donors set blood_group = $2, city = $3, phone = $4, email = $5 where id = $1",
+      [donorId, bloodGroup, city, phone, email],
+    );
   });
 }
 
@@ -78,12 +119,36 @@ async function lastDonation(db: Pick<PGlite, "query">, donorId: number): Promise
   return rows[0].at;
 }
 
-/** Throws if the donor gave blood too recently, at any hospital. */
+/** The longest deferral that still applies, from any hospital. */
+export async function currentDeferral(
+  db: Pick<PGlite, "query">,
+  donorId: number,
+  now: Date = new Date(),
+): Promise<Deferral | null> {
+  const { rows } = await db.query<Deferral>(
+    `select to_char(f.until, 'YYYY-MM-DD') as until, h.name as hospital
+     from deferrals f join organizations h on h.id = f.hospital_id
+     where f.donor_id = $1 and f.lifted_at is null and (f.until is null or f.until > $2::date)
+     order by f.until desc nulls first limit 1`,
+    [donorId, now.toISOString().slice(0, 10)],
+  );
+  return rows[0] ?? null;
+}
+
+/** Throws if a hospital deferred the donor, or if they gave blood too recently, at any hospital. */
 export async function checkWait(
   db: Pick<PGlite, "query">,
   donor: { id: number; sex: Sex },
   now: Date,
 ): Promise<void> {
+  const deferral = await currentDeferral(db, donor.id, now);
+  if (deferral) {
+    throw new InputError(
+      deferral.until
+        ? `A hospital recorded that this donor can't donate until ${deferral.until}.`
+        : "A hospital recorded that this donor can't donate.",
+    );
+  }
   const last = await lastDonation(db, donor.id);
   if (hasWaitedLongEnough(donor.sex, last, now)) return;
   const next = nextDonationDate(donor.sex, last)!.toISOString().slice(0, 10);

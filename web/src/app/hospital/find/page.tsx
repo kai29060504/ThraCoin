@@ -7,7 +7,7 @@ import { FindBlood } from "@/components/find-blood";
 import { Loading, PageTitle, Section, Table } from "@/components/ui";
 import { URGENCY } from "@/lib/blood-groups";
 import { getDb } from "@/lib/db";
-import { ALERT_DAYS, listHospitalAlerts } from "@/lib/find-blood";
+import { ALERT_HOURS, listSentAlerts } from "@/lib/find-blood";
 import { requireRole } from "@/lib/viewer";
 
 export const metadata: Metadata = { title: "Find blood | ThraCoin" };
@@ -22,7 +22,7 @@ export default function FindBloodPage() {
 
 async function Content() {
   const { org } = await requireRole("hospital");
-  const alerts = await listHospitalAlerts(await getDb(), org.id);
+  const alerts = await listSentAlerts(await getDb(), org.id);
   return (
     <>
       <Link href="/hospital" className="justify-self-start text-sm font-medium text-blood-700 hover:underline">← Back to {org.name}</Link>
@@ -30,7 +30,7 @@ async function Content() {
       <FindBlood />
       <Section title="Your open alerts">
         {alerts.length === 0 ? (
-          <p>None. Alerts close by themselves after {ALERT_DAYS} days.</p>
+          <p>None.</p>
         ) : (
           <Table headings={["Sent", "Patient's group", "Bags", "Needed", "Donors who replied", ""]}>
             {alerts.map(({ id, sentOn, bloodGroup, bags, urgency, replies }) => (
@@ -52,6 +52,10 @@ async function Content() {
             ))}
           </Table>
         )}
+        <p className="mt-4 text-sm text-stone-600">
+          Alerts close by themselves: “{URGENCY.now}” after {ALERT_HOURS.now} hours, “{URGENCY.today}”
+          after {ALERT_HOURS.today} hours and “{URGENCY.week}” after {ALERT_HOURS.week / 24} days.
+        </p>
       </Section>
     </>
   );

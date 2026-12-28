@@ -1,24 +1,29 @@
 import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
-import { getReward, listBags, listHospitalStock, markBagUsed, recordDonation } from "./blood-bank.ts";
+import { getReward, listBags, listHospitalStock, markBagUsed, recordDonation, recordTestResult } from "./blood-bank.ts";
+import { correctBloodGroup, listCorrections } from "./corrections.ts";
 import { openDb } from "./db.ts";
+import { deferDonor, liftDeferral, listDeferrals, listKnownDonors } from "./deferrals.ts";
 import {
+  currentDeferral,
   findDonor,
   listOffers,
   listOwnDonations,
   offerDonation,
   offeredHospital,
   registerDonor,
+  updateDonor,
   waitingUntil,
 } from "./donors.ts";
 import { BLOOD_GROUPS, redCellDonors, type BloodGroup } from "./blood-groups.ts";
 import {
+  alertEmails,
   answerAlert,
   closeAlert,
   findBlood,
   listDonorAlerts,
-  listHospitalAlerts,
+  listSentAlerts,
   sendAlert,
 } from "./find-blood.ts";
 import { InputError } from "./input.ts";
@@ -42,7 +47,8 @@ let db: PGlite;
 let a: number;
 let b: number;
 
-function donate(hospital: number, changes = {}, now = new Date()) {
+/** Records a donation whose bag is still waiting for its lab tests. */
+function donateUntested(hospital: number, changes = {}, now = new Date()) {
   const input = {
     donorName: "Test Donor",
     wallet: wallet(1),
@@ -50,10 +56,18 @@ function donate(hospital: number, changes = {}, now = new Date()) {
     bloodGroup: "O-",
     bagNumber: "BAG-1",
     expiresOn: dateIn(35, now),
+    healthChecked: true,
     ...changes,
   };
   return recordDonation(db, hospital, input, now);
 }
+async function donate(...args: Parameters<typeof donateUntested>) {
+  const reward = await donateUntested(...args);
+  await db.query("update donations set test_status = 'passed' where chain_id = $1", [reward.chainId]);
+  return reward;
+}
+/** An AB+ patient can receive any red cells. */
+const use = (patientId: string, patientGroup = "AB+") => ({ patientId, patientGroup, crossMatched: true });
 const stockOf = async (id: number) =>
   (await listHospitalStock(db)).find((hospital) => hospital.id === id)?.stock;
 
@@ -62,7 +76,7 @@ before(async () => {
 });
 after(() => db.close());
 beforeEach(async () => {
-  await db.exec("truncate blood_requests, offers, donations, donors, organizations restart identity cascade");
+  await db.exec("truncate group_corrections, blood_requests, deferrals, offers, donations, donors, organizations restart identity cascade");
   await addOrganization(db, "hospital", { name: "A", city: "X", wallet: wallet(100) });
   await addOrganization(db, "hospital", { name: "B", city: "Y", wallet: wallet(101) });
   [a, b] = (await listHospitalStock(db)).map((hospital) => hospital.id);
@@ -75,19 +89,19 @@ test("a donation adds stock and using the bag removes it", async () => {
 
   const [bag] = await listBags(db, a);
   assert.equal(bag.status, "available");
-  await markBagUsed(db, a, bag.id, "P-7");
+  await markBagUsed(db, a, bag.id, use("P-7"));
   assert.equal((await stockOf(a))?.["O-"], 0);
   const [used] = await listBags(db, a);
   assert.equal(used.status, "used");
   assert.equal(used.patientId, "P-7");
-  await rejects(markBagUsed(db, a, bag.id, "P-8"), /not available/);
+  await rejects(markBagUsed(db, a, bag.id, use("P-8")), /not available/);
 });
 
 test("a hospital cannot see or use another hospital's bags", async () => {
   await donate(a);
   const [bag] = await listBags(db, a);
   assert.deepEqual(await listBags(db, b), []);
-  await rejects(markBagUsed(db, b, bag.id, "P-1"), /not available/);
+  await rejects(markBagUsed(db, b, bag.id, use("P-1")), /not available/);
 });
 
 test("the ministry's data contains no donor or patient details", async () => {
@@ -102,7 +116,7 @@ test("expired bags leave stock and cannot be used", async () => {
   const [bag] = await listBags(db, a);
   assert.equal(bag.status, "expired");
   assert.equal((await stockOf(a))?.["O-"], 0);
-  await rejects(markBagUsed(db, a, bag.id, "P-1"), /not available/);
+  await rejects(markBagUsed(db, a, bag.id, use("P-1")), /not available/);
 });
 
 test("stock can be counted without the bags that expire soon", async () => {
@@ -166,7 +180,7 @@ test("a removed hospital keeps its records but cannot change them", async () => 
   assert.equal(await stockOf(a), undefined);
   assert.equal((await listBags(db, a)).length, 1);
   await rejects(donate(a, { wallet: wallet(2), bagNumber: "BAG-2" }), /not active/);
-  await rejects(markBagUsed(db, a, bag.id, "P-1"), /not available/);
+  await rejects(markBagUsed(db, a, bag.id, use("P-1")), /not available/);
   await rejects(removeOrganization(db, a), /already removed/);
   await addOrganization(db, "hospital", { name: "A", city: "X", wallet: wallet(100) });
 });
@@ -175,7 +189,7 @@ test("demo data is added once, and only to an empty database", async () => {
   await seedDemoData(db);
   assert.equal((await listHospitalStock(db)).length, 2);
 
-  await db.exec("truncate offers, donations, donors, organizations restart identity cascade");
+  await db.exec("truncate group_corrections, deferrals, blood_requests, offers, donations, donors, organizations restart identity cascade");
   await seedDemoData(db);
   await seedDemoData(db);
   const hospitals = await listHospitalStock(db);
@@ -189,6 +203,7 @@ const details = {
   bloodGroup: "A+",
   city: "X",
   phone: "+100 555 0100",
+  email: "",
   agreed: true,
 };
 async function registered(n: number) {
@@ -226,7 +241,7 @@ test("registration checks its details and the wallet", async () => {
 test("a donor learns that blood was used, but not where, when or for whom", async () => {
   await donate(a);
   const [bag] = await listBags(db, a);
-  await markBagUsed(db, a, bag.id, "SECRET-PATIENT");
+  await markBagUsed(db, a, bag.id, use("SECRET-PATIENT"));
   const donor = (await findDonor(db, wallet(1)))!;
   const [own] = await listOwnDonations(db, donor.id);
   assert.deepEqual(Object.keys(own).sort(), ["chainId", "donatedOn", "id", "used"]);
@@ -290,7 +305,7 @@ test("alerts reach only suitable donors, and only the sender sees who replies", 
   const donor = await registered(1); // A+
   await sendAlert(db, a, alert);
   assert.deepEqual(await listDonorAlerts(db, donor), []);
-  const [unsuitable] = await listHospitalAlerts(db, a);
+  const [unsuitable] = await listSentAlerts(db, a);
   await rejects(answerAlert(db, donor, unsuitable.id), /no longer matches/);
 
   await sendAlert(db, a, { ...alert, bloodGroup: "AB+" });
@@ -299,14 +314,14 @@ test("alerts reach only suitable donors, and only the sender sees who replies", 
   await answerAlert(db, donor, shown.id);
   assert.equal((await listOffers(db, a))[0].answeredAlert, true);
   assert.deepEqual(await listOffers(db, b), []);
-  assert.equal((await listHospitalAlerts(db, a))[0].replies, 1);
+  assert.equal((await listSentAlerts(db, a))[0].replies, 1);
 });
 
 test("alerts can be closed only by their hospital, expire, and are not repeated", async () => {
   const donor = await registered(1);
   await sendAlert(db, a, { ...alert, bloodGroup: "A+" });
   await rejects(sendAlert(db, a, { ...alert, bloodGroup: "A+" }), /already have an open/);
-  const [open] = await listHospitalAlerts(db, a);
+  const [open] = await listSentAlerts(db, a);
   await rejects(closeAlert(db, b, open.id), /already closed/);
   await closeAlert(db, a, open.id);
   assert.deepEqual(await listDonorAlerts(db, donor), []);
@@ -314,7 +329,7 @@ test("alerts can be closed only by their hospital, expire, and are not repeated"
   await sendAlert(db, a, { ...alert, bloodGroup: "A+" });
   await db.exec("update blood_requests set created_at = now() - interval '8 days'");
   assert.deepEqual(await listDonorAlerts(db, donor), []);
-  assert.deepEqual(await listHospitalAlerts(db, a), []);
+  assert.deepEqual(await listSentAlerts(db, a), []);
 });
 
 test("donors who are still waiting get no alerts", async () => {
@@ -322,4 +337,281 @@ test("donors who are still waiting get no alerts", async () => {
   await sendAlert(db, a, { ...alert, bloodGroup: "A+" });
   await donate(b, { sex: "female", bloodGroup: "A+" });
   assert.deepEqual(await listDonorAlerts(db, donor), []);
+});
+
+test("a donor can correct their details, but not a tested blood group", async () => {
+  const donor = await registered(1);
+  const changes = { bloodGroup: "B+", city: "Z", phone: "+100 555 0199", email: " d@example.com " };
+  await updateDonor(db, donor.id, changes);
+  const changed = (await findDonor(db, wallet(1)))!;
+  assert.deepEqual(
+    [changed.bloodGroup, changed.city, changed.phone, changed.email],
+    ["B+", "Z", "+100 555 0199", "d@example.com"],
+  );
+  await rejects(updateDonor(db, donor.id, { ...changes, email: "nonsense" }), /valid email/);
+  await rejects(updateDonor(db, donor.id, { ...changes, bloodGroup: "C+" }), /blood group/);
+
+  await donate(a, { sex: "female", bloodGroup: "B+" });
+  await rejects(updateDonor(db, donor.id, { ...changes, bloodGroup: "A+" }), /no longer be changed/);
+  await updateDonor(db, donor.id, { ...changes, bloodGroup: "", email: "" });
+  const after = (await findDonor(db, wallet(1)))!;
+  assert.deepEqual([after.bloodGroup, after.email], ["B+", null]);
+});
+
+test("alert emails go only to suitable donors who asked for them and can give now", async () => {
+  const add = (n: number, bloodGroup: string, email: string) =>
+    registerDonor(db, wallet(n), { ...details, bloodGroup, email });
+  await add(1, "O-", "one@example.com");
+  await add(2, "A+", "two@example.com");
+  await add(3, "A+", "");
+  await add(4, "B+", "four@example.com");
+  await add(5, "A+", "TWO@example.com"); // The same address gets one email.
+  // Hospital alerts use the patient's group. Ministry alerts name the donors' own group.
+  assert.deepEqual((await alertEmails(db, a, "A+")).sort(), ["one@example.com", "two@example.com"]);
+  assert.deepEqual(await alertEmails(db, null, "A+"), ["two@example.com"]);
+  await donate(a, { sex: "female", bloodGroup: "O-" });
+  assert.deepEqual(await alertEmails(db, a, "A+"), ["two@example.com"]);
+});
+
+test("hospitals never see a donor's email address", async () => {
+  await registerDonor(db, wallet(1), { ...details, email: "d@example.com" });
+  await offerDonation(db, (await findDonor(db, wallet(1)))!, a);
+  assert.equal(JSON.stringify(await listOffers(db, a)).includes("example.com"), false);
+});
+
+test("the ministry alerts one blood group, and the donor chooses the hospital", async () => {
+  const donor = await registered(1); // A+
+  const shortage = { ...alert, bags: null };
+  await sendAlert(db, null, { ...shortage, bloodGroup: "AB+" }); // A+ blood is not AB+ stock.
+  assert.deepEqual(await listDonorAlerts(db, donor), []);
+  await sendAlert(db, null, { ...shortage, bloodGroup: "A+" });
+  await rejects(sendAlert(db, null, { ...shortage, bloodGroup: "A+" }), /already have an open/);
+  await sendAlert(db, a, { ...alert, bloodGroup: "A+" }); // A hospital can still send its own.
+
+  const shown = (await listDonorAlerts(db, donor)).find((found) => found.hospital === null)!;
+  await rejects(answerAlert(db, donor, shown.id), /Choose a hospital/);
+  await answerAlert(db, donor, shown.id, b);
+  assert.equal((await listOffers(db, b))[0].answeredAlert, true);
+  assert.deepEqual(await listOffers(db, a), []);
+  assert.equal((await listSentAlerts(db, null)).find((s) => s.id === shown.id)?.replies, 1);
+
+  await rejects(closeAlert(db, a, shown.id), /already closed/);
+  await closeAlert(db, null, shown.id);
+  assert.equal((await listSentAlerts(db, null)).length, 1);
+});
+
+test("a donor cannot redirect a hospital's own alert", async () => {
+  const donor = await registered(1);
+  await sendAlert(db, a, { ...alert, bloodGroup: "A+" });
+  const [shown] = await listDonorAlerts(db, donor);
+  await answerAlert(db, donor, shown.id, b);
+  assert.equal(await offeredHospital(db, donor.id), "A");
+});
+
+test("alerts from a removed hospital disappear", async () => {
+  const donor = await registered(1);
+  await sendAlert(db, a, { ...alert, bloodGroup: "A+" });
+  await removeOrganization(db, a);
+  assert.deepEqual(await listDonorAlerts(db, donor), []);
+});
+
+test("a database from before ministry alerts and emails is upgraded", async () => {
+  await db.exec(`alter table donors drop column email;
+    alter table blood_requests alter column hospital_id set not null, alter column bags set not null`);
+  const { SCHEMA } = await import("./db.ts");
+  await db.exec(SCHEMA);
+  await sendAlert(db, null, { ...alert, bags: null });
+  assert.equal((await registered(1)).email, null);
+});
+
+for (const [urgency, hours] of [["now", 6], ["today", 24], ["week", 168]] as const) {
+  test(`an alert for "${urgency}" disappears after ${hours} hours`, async () => {
+    const donor = await registered(1);
+    await sendAlert(db, a, { ...alert, urgency, bloodGroup: "A+" });
+    const [sent] = await listDonorAlerts(db, donor);
+    const age = (minutes: number) =>
+      db.query("update blood_requests set created_at = now() - $1::int * interval '1 minute'", [minutes]);
+
+    await age(hours * 60 - 5);
+    assert.equal((await listDonorAlerts(db, donor)).length, 1);
+    await age(hours * 60 + 5);
+    assert.deepEqual(await listDonorAlerts(db, donor), []);
+    assert.deepEqual(await listSentAlerts(db, a), []);
+    await rejects(answerAlert(db, donor, sent.id), /closed/);
+    // The hospital can ask again without closing the old one.
+    await sendAlert(db, a, { ...alert, urgency, bloodGroup: "A+" });
+  });
+}
+
+test("a bag is stock only after it passes its lab tests", async () => {
+  await donateUntested(a);
+  const [bag] = await listBags(db, a);
+  assert.equal(bag.status, "testing");
+  assert.equal((await stockOf(a))?.["O-"], 0);
+  await rejects(markBagUsed(db, a, bag.id, use("P-1")), /not available/);
+  await rejects(recordTestResult(db, b, bag.id, true), /already has a result/);
+
+  await recordTestResult(db, a, bag.id, true);
+  assert.equal((await listBags(db, a))[0].status, "available");
+  assert.equal((await stockOf(a))?.["O-"], 1);
+  await rejects(recordTestResult(db, a, bag.id, true), /already has a result/);
+  await markBagUsed(db, a, bag.id, use("P-1"));
+  await rejects(recordTestResult(db, a, bag.id, false), /was used/);
+});
+
+test("a rejected bag never comes back, and the donor is not told by the website", async () => {
+  await donateUntested(a);
+  const [bag] = await listBags(db, a);
+  const donor = (await findDonor(db, wallet(1)))!;
+  const before = await listOwnDonations(db, donor.id);
+  await recordTestResult(db, a, bag.id, false);
+  assert.equal((await listBags(db, a))[0].status, "rejected");
+  assert.equal((await stockOf(a))?.["O-"], 0);
+  await rejects(recordTestResult(db, a, bag.id, true), /already has a result/);
+  await rejects(markBagUsed(db, a, bag.id, use("P-1")), /not available/);
+  assert.deepEqual(await listOwnDonations(db, donor.id), before);
+});
+
+test("a bag in stock can still be rejected", async () => {
+  await donate(a);
+  const [bag] = await listBags(db, a);
+  await recordTestResult(db, a, bag.id, false);
+  assert.equal((await stockOf(a))?.["O-"], 0);
+});
+
+test("an untested bag expires like any other", async () => {
+  const then = daysAgo(40);
+  await donateUntested(a, { expiresOn: dateIn(35, then) }, then);
+  assert.equal((await listBags(db, a))[0].status, "expired");
+});
+
+test("after the upgrade, old real bags need a result and demo bags do not", async () => {
+  await donate(a);
+  await donate(a, { wallet: wallet(2), bagNumber: "BAG-2" });
+  await db.exec("update donations set chain_id = null where bag_number = 'BAG-2'");
+  await db.exec("alter table donations drop column test_status, drop column tested_at");
+  const { SCHEMA } = await import("./db.ts");
+  await db.exec(SCHEMA);
+  await seedDemoData(db);
+  const status = Object.fromEntries((await listBags(db, a)).map((x) => [x.bagNumber, x.status]));
+  assert.deepEqual(status, { "BAG-1": "testing", "BAG-2": "available" });
+});
+
+test("a donation needs a completed health check", async () => {
+  await rejects(donate(a, { healthChecked: false }), /health check/);
+  assert.deepEqual(await listBags(db, a), []);
+});
+
+test("a deferred donor gets no alerts or emails and cannot donate at any hospital", async () => {
+  await registerDonor(db, wallet(1), { ...details, email: "d@example.com" });
+  const donor = (await findDonor(db, wallet(1)))!;
+  await sendAlert(db, a, { ...alert, bloodGroup: "A+" });
+  const [shown] = await listDonorAlerts(db, donor);
+  await offerDonation(db, donor, a);
+  await deferDonor(db, a, donor.id, dateIn(30));
+
+  assert.deepEqual(await listOffers(db, a), []);
+  assert.deepEqual(await listDonorAlerts(db, donor), []);
+  assert.deepEqual(await alertEmails(db, a, "A+"), []);
+  assert.equal((await findBlood(db, (await getOrganization(db, a))!, "A+")).donors, 0);
+  await rejects(answerAlert(db, donor, shown.id), /no longer matches/);
+  await rejects(offerDonation(db, donor, b), /can't donate until/);
+  await rejects(donate(b, { sex: "female", bloodGroup: "A+" }), /can't donate until/);
+  assert.deepEqual(await currentDeferral(db, donor.id), { until: dateIn(30), hospital: "A" });
+
+  // It ends by itself on the chosen day.
+  await db.exec("update deferrals set until = current_date");
+  assert.equal(await currentDeferral(db, donor.id), null);
+  assert.equal((await listDonorAlerts(db, donor)).length, 1);
+  assert.deepEqual(await alertEmails(db, a, "A+"), ["d@example.com"]);
+  await donate(b, { sex: "female", bloodGroup: "A+" });
+});
+
+test("a permanent deferral lasts until its own hospital ends it", async () => {
+  const donor = await registered(1);
+  await offerDonation(db, donor, a);
+  await deferDonor(db, a, donor.id, null);
+  await rejects(offerDonation(db, donor, b), /can't donate\.$/);
+  const [own] = await listDeferrals(db, a);
+  assert.equal(own.until, null);
+  assert.deepEqual(await listDeferrals(db, b), []);
+  await rejects(liftDeferral(db, b, own.id), /already ended/);
+  await liftDeferral(db, a, own.id);
+  await offerDonation(db, donor, b);
+});
+
+test("hospitals defer only their own donors, and the longest deferral counts", async () => {
+  const donor = await registered(1);
+  await rejects(deferDonor(db, a, donor.id, null), /donor of this hospital/);
+  assert.deepEqual(await listKnownDonors(db, a), []);
+  await donate(a, { sex: "female", bloodGroup: "A+" });
+  await donate(b, { sex: "female", bloodGroup: "A+" }, new Date(Date.now() + 130 * DAY));
+  for (const bad of ["", "nonsense", dateIn(0), dateIn(5000)]) {
+    await rejects(deferDonor(db, a, donor.id, bad), /Choose a date/);
+  }
+  await deferDonor(db, a, donor.id, null);
+  await deferDonor(db, b, donor.id, dateIn(10));
+  assert.equal((await currentDeferral(db, donor.id))?.until, null);
+  // A new decision replaces the same hospital's old one.
+  await deferDonor(db, a, donor.id, dateIn(5));
+  assert.equal((await listDeferrals(db, a)).length, 1);
+  assert.equal((await currentDeferral(db, donor.id))?.until, dateIn(10));
+});
+
+test("a bag is used only for a patient it suits, after a cross-match", async () => {
+  await donate(a, { bloodGroup: "A+" });
+  const [bag] = await listBags(db, a);
+  await rejects(markBagUsed(db, a, bag.id, use("P-1", "O-")), /A\+ blood does not suit a patient with O-/);
+  await rejects(markBagUsed(db, a, bag.id, use("P-1", "A-")), /does not suit/);
+  await rejects(markBagUsed(db, a, bag.id, use("P-1", "")), /blood group/);
+  await rejects(markBagUsed(db, a, bag.id, { ...use("P-1"), crossMatched: false }), /cross-match/);
+  assert.equal((await listBags(db, a))[0].status, "available");
+  await markBagUsed(db, a, bag.id, use("P-1", "A+"));
+  assert.equal((await listBags(db, a))[0].patientGroup, "A+");
+});
+
+test("a corrected blood group sends every unused bag back for testing", async () => {
+  const later = new Date(Date.now() - 5 * DAY);
+  await donate(a, { bloodGroup: "A+" }, daysAgo(100));
+  await db.exec("update donations set used_at = now(), patient_id = 'P-1'");
+  await donate(b, { bloodGroup: "A+", bagNumber: "BAG-2" }, later);
+  const donor = (await findDonor(db, wallet(1)))!;
+  const change = { bloodGroup: "O-", reason: "retest" };
+
+  await rejects(correctBloodGroup(db, a, donor.id, { ...change, reason: "" }), /reason/);
+  await rejects(correctBloodGroup(db, a, donor.id, { ...change, bloodGroup: "A+" }), /already A\+/);
+  assert.deepEqual(await correctBloodGroup(db, a, donor.id, change), { recheck: 1, used: 1 });
+
+  assert.equal((await findDonor(db, wallet(1)))?.bloodGroup, "O-");
+  const [other] = await listBags(db, b);
+  assert.deepEqual([other.status, other.bloodGroup], ["testing", "O-"]);
+  assert.equal((await stockOf(b))?.["O-"], 0);
+  await recordTestResult(db, b, other.id, true);
+  assert.equal((await stockOf(b))?.["O-"], 1);
+
+  // Each hospital sees only its own bags.
+  const [atA] = await listCorrections(db, a);
+  assert.deepEqual([atA.oldGroup, atA.newGroup, atA.hospital], ["A+", "O-", "A"]);
+  assert.deepEqual(atA.bags, [{ bagNumber: "BAG-1", used: true }]);
+  assert.deepEqual((await listCorrections(db, b))[0].bags, [{ bagNumber: "BAG-2", used: false }]);
+});
+
+test("a correction never brings a rejected bag back", async () => {
+  await donate(a);
+  const [bag] = await listBags(db, a);
+  await recordTestResult(db, a, bag.id, false);
+  const donor = (await findDonor(db, wallet(1)))!;
+  await correctBloodGroup(db, a, donor.id, { bloodGroup: "A+", reason: "typing" });
+  assert.equal((await listBags(db, a))[0].status, "rejected");
+});
+
+test("only a hospital that knows the donor can correct a tested blood group", async () => {
+  const donor = await registered(1); // A+
+  const change = { bloodGroup: "B+", reason: "retest" };
+  await rejects(correctBloodGroup(db, a, donor.id, change), /donor of this hospital/);
+  await offerDonation(db, donor, a);
+  await rejects(correctBloodGroup(db, a, donor.id, change), /no donations yet/);
+  await donate(a, { sex: "female", bloodGroup: "A+" });
+  await rejects(correctBloodGroup(db, b, donor.id, change), /donor of this hospital/);
+  assert.deepEqual(await listCorrections(db, a), []);
 });

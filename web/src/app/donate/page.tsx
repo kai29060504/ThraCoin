@@ -47,6 +47,7 @@ async function Registration() {
         <Field label="Full name" name="name" required maxLength={100} />
         <Field label="Phone number" name="phone" type="tel" required maxLength={20} />
         <Field label="City" name="city" required maxLength={100} />
+        <Field label="Email for blood alerts (optional)" name="email" type="email" maxLength={200} />
         <Select label="Sex" name="sex" required>
           <option value="male">Male</option>
           <option value="female">Female</option>
@@ -61,6 +62,10 @@ async function Registration() {
           <input type="checkbox" name="agreed" required className="mt-0.5 size-4 accent-blood-700" />
           I am 18 or older, and I agree to share these details with the hospital I chose.
         </label>
+        <p className="text-sm text-stone-600 sm:col-span-full">
+          Your email address is not shared with hospitals. If you add it, an email service sends you
+          alerts when your blood is needed. You can remove it at any time.
+        </p>
       </ActionForm>
     </Section>
   );

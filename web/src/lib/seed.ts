@@ -32,6 +32,10 @@ const STORE = {
 
 /** Fills an empty database with made-up hospitals, donors and bags, and one store. */
 export async function seedDemoData(db: PGlite): Promise<void> {
+  // Demo bags from before lab tests were added. Only demo donations have no chain_id.
+  await db.query(
+    "update donations set test_status = 'passed' where chain_id is null and test_status = 'testing'",
+  );
   await db.transaction(async (tx) => {
     const { rows } = await tx.query("select 1 from organizations limit 1");
     if (rows.length > 0) return;
@@ -62,8 +66,9 @@ export async function seedDemoData(db: PGlite): Promise<void> {
           );
           const daysAgo = n % 25;
           await tx.query(
-            `insert into donations (hospital_id, donor_id, bag_number, donated_at, expires_on)
-             values ($1, $2, $3, now() - $4::int * interval '1 day', current_date + 35 - $4::int)`,
+            `insert into donations (hospital_id, donor_id, bag_number, donated_at, expires_on, test_status)
+             values ($1, $2, $3, now() - $4::int * interval '1 day', current_date + 35 - $4::int,
+                     'passed')`,
             [added.rows[0].id, donor.rows[0].id, `DEMO-${String(n).padStart(4, "0")}`, daysAgo],
           );
         }

@@ -5,6 +5,7 @@ import {
   cancelOrderAction,
   offerDonationAction,
   payOrderAction,
+  updateDonorAction,
 } from "@/app/actions";
 import { ActionForm } from "@/components/action-form";
 import { ActivityList } from "@/components/activity";
@@ -12,12 +13,21 @@ import { FilterGrid } from "@/components/filter-grid";
 import { ItemPhoto } from "@/components/item-photo";
 import { AutoRefresh, CopyButton, Counter } from "@/components/live";
 import { Tabs } from "@/components/tabs";
-import { Badge, Loading, PageTitle, Section, Select, Table } from "@/components/ui";
+import {
+  Badge,
+  BloodGroupField,
+  Field,
+  Loading,
+  PageTitle,
+  Section,
+  Select,
+  Table,
+} from "@/components/ui";
 import { listActivity } from "@/lib/activity";
 import { URGENCY } from "@/lib/blood-groups";
 import { coinBalance, isRewarded } from "@/lib/chain";
 import { getDb } from "@/lib/db";
-import { listOwnDonations, offeredHospital, waitingUntil } from "@/lib/donors";
+import { currentDeferral, listOwnDonations, offeredHospital, waitingUntil } from "@/lib/donors";
 import { WAIT_DAYS } from "@/lib/eligibility";
 import { listDonorAlerts } from "@/lib/find-blood";
 import { listOrganizations } from "@/lib/organizations";
@@ -37,10 +47,11 @@ export default function DonorPage() {
 async function Dashboard() {
   const { donor, wallet } = await requireRole("donor");
   const db = await getDb();
-  const [balance, waiting, offered, donations, hospitals, alerts, items, orders, activity] =
+  const [balance, waiting, deferral, offered, donations, hospitals, alerts, items, orders, activity] =
     await Promise.all([
     coinBalance(wallet),
     waitingUntil(db, donor),
+    currentDeferral(db, donor.id),
     offeredHospital(db, donor.id),
     listOwnDonations(db, donor.id),
     listOrganizations(db, "hospital"),
@@ -49,10 +60,16 @@ async function Dashboard() {
     listOrders(db, { donorId: donor.id }),
     listActivity(db, wallet),
   ]);
+  const hospitalOptions = hospitals.map(({ id, name, city }) => (
+    <option key={id} value={id}>{name}, {city}</option>
+  ));
   const unpaid = orders.filter((order) => order.status === "pending");
   const daysLeft = waiting
     ? Math.max(1, Math.ceil((Date.parse(waiting) - new Date().getTime()) / (24 * 60 * 60 * 1000)))
     : 0;
+  const deferred =
+    deferral &&
+    `${deferral.hospital} recorded that you can’t donate${deferral.until ? ` until ${deferral.until}` : ""}. Please contact them if you have questions.`;
   const rewarded = await Promise.all(
     donations.map(({ chainId }) => (chainId ? isRewarded(chainId) : false)),
   );
@@ -91,7 +108,7 @@ async function Dashboard() {
               cy="50"
               r="42"
               fill="none"
-              stroke={daysLeft ? "var(--color-coin)" : "#059669"}
+              stroke={deferral ? "#a8a29e" : daysLeft ? "var(--color-coin)" : "#059669"}
               strokeWidth="10"
               strokeLinecap="round"
               pathLength="100"
@@ -100,10 +117,16 @@ async function Dashboard() {
           </svg>
           <div>
             <h2 className="text-xl font-semibold">
-              {daysLeft ? `${daysLeft} ${daysLeft === 1 ? "day" : "days"} to go` : "You can donate now"}
+              {deferral
+                ? "You can’t donate now"
+                : daysLeft
+                  ? `${daysLeft} ${daysLeft === 1 ? "day" : "days"} to go`
+                  : "You can donate now"}
             </h2>
             <p className="mt-1 text-sm text-stone-600">
-              {waiting
+              {deferred
+                ? deferred
+                : waiting
                 ? `Your body is making new blood. You can offer again from ${waiting}.`
                 : "Choose a hospital below to offer your blood."}
             </p>
@@ -119,18 +142,24 @@ async function Dashboard() {
           <ul className="grid gap-5">
             {alerts.map(({ id, hospital, city, urgency, message }) => (
               <li key={id} className="rounded-2xl bg-blood-50 p-5">
-                <p className="font-medium">{hospital}, {city} · {URGENCY[urgency]}</p>
+                <p className="font-medium">{hospital ? `${hospital}, ${city}` : "Ministry of Health"} · {URGENCY[urgency]}</p>
                 <p className="my-2 break-words whitespace-pre-wrap">{message}</p>
                 <ActionForm
                   action={answerAlertAction.bind(null, id)}
                   submitLabel="I can help"
-                  className=""
-                />
+                  className="grid gap-4"
+                >
+                  {!hospital && (
+                    <Select label="Hospital" name="hospitalId" required>
+                      {hospitalOptions}
+                    </Select>
+                  )}
+                </ActionForm>
               </li>
             ))}
           </ul>
           <p className="mt-4 text-sm text-stone-600">
-            “I can help” shares your name, blood group, city and phone number with that hospital. It
+            “I can help” shares your name, blood group, city and phone number with that hospital only. It
             replaces any earlier offer.
           </p>
         </Section>
@@ -206,7 +235,9 @@ async function Dashboard() {
               You offered to donate at <strong>{offered}</strong>. Its staff can see your phone number.
             </p>
           )}
-          {waiting ? (
+          {deferred ? (
+            <p>{deferred}</p>
+          ) : waiting ? (
             <p>Thank you for donating. You can offer again from {waiting}.</p>
           ) : (
             <ActionForm
@@ -214,9 +245,7 @@ async function Dashboard() {
               submitLabel={offered ? "Change hospital" : "Offer to donate"}
             >
               <Select label="Hospital" name="hospitalId" required>
-                {hospitals.map(({ id, name, city }) => (
-                  <option key={id} value={id}>{name}, {city}</option>
-                ))}
+                {hospitalOptions}
               </Select>
             </ActionForm>
           )}
@@ -264,6 +293,43 @@ async function Dashboard() {
                     ))}
                   </Table>
                 )}
+              </Section>
+            ),
+          },
+          {
+            id: "details",
+            label: "My details",
+            content: (
+              <Section title="Edit my details">
+                <ActionForm action={updateDonorAction} submitLabel="Save">
+                  {/* The key shows the new details once they are saved. */}
+                  <div
+                    key={[donor.phone, donor.city, donor.email, donor.bloodGroup].join("|")}
+                    className="contents"
+                  >
+                    <Field label="Phone number" name="phone" type="tel" required maxLength={20} defaultValue={donor.phone ?? ""} />
+                    <Field label="City" name="city" required maxLength={100} defaultValue={donor.city ?? ""} />
+                    <Field label="Email for blood alerts (optional)" name="email" type="email" maxLength={200} defaultValue={donor.email ?? ""} />
+                    {donations.length === 0 && (
+                      <BloodGroupField
+                        label="Blood group (the hospital will confirm it)"
+                        defaultValue={donor.bloodGroup}
+                      />
+                    )}
+                  </div>
+                </ActionForm>
+                <div className="mt-4 grid gap-2 text-sm text-stone-600">
+                  {donations.length > 0 && (
+                    <p>
+                      Your blood group is {donor.bloodGroup}. A hospital tested it when you donated,
+                      so it can’t be changed here.
+                    </p>
+                  )}
+                  <p>
+                    We email you only when your blood is needed and you can donate, through an email
+                    service. Hospitals never see your address. To stop the emails, clear it and save.
+                  </p>
+                </div>
               </Section>
             ),
           },

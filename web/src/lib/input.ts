@@ -8,6 +8,12 @@ export function required(value: string, label: string, max = 100): string {
   return text;
 }
 
+export function emailAddress(value: string): string {
+  const email = required(value, "Email", 200);
+  if (!/^[^\s@]+@[^\s@]+$/.test(email)) throw new InputError("Enter a valid email address.");
+  return email;
+}
+
 export function walletAddress(value: string): string {
   const wallet = value.trim().toLowerCase();
   if (!/^0x[0-9a-f]{40}$/.test(wallet) || /^0x0+$/.test(wallet)) {

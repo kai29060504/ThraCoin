@@ -54,6 +54,7 @@ beforeEach(async () => {
       bloodGroup: "O+",
       city: "X",
       phone: "1234567",
+      email: "",
       agreed: true,
     });
   }

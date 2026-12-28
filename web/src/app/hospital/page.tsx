@@ -1,10 +1,18 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { markBagUsedAction, recordDonationAction, sendRewardAction } from "@/app/actions";
+import {
+  correctBloodGroupAction,
+  deferDonorAction,
+  liftDeferralAction,
+  recordDonationAction,
+  sendRewardAction,
+  testResultAction,
+} from "@/app/actions";
 import { ActionForm } from "@/components/action-form";
 import { ActivityList } from "@/components/activity";
 import { BloodBags } from "@/components/blood-stock";
+import { UseBag } from "@/components/use-bag";
 import { AutoRefresh, Counter } from "@/components/live";
 import { Tabs } from "@/components/tabs";
 import {
@@ -21,9 +29,11 @@ import {
 } from "@/components/ui";
 import { listActivity } from "@/lib/activity";
 import { listBags, MAX_SHELF_DAYS } from "@/lib/blood-bank";
-import { emptyStock } from "@/lib/blood-groups";
+import { emptyStock, HEALTH_CHECK } from "@/lib/blood-groups";
 import { coinBalance, donationReward, isRewarded } from "@/lib/chain";
+import { listCorrections, REASONS } from "@/lib/corrections";
 import { getDb } from "@/lib/db";
+import { listDeferrals, listKnownDonors, MAX_DEFERRAL_DAYS } from "@/lib/deferrals";
 import { listOffers } from "@/lib/donors";
 import { requireRole } from "@/lib/viewer";
 
@@ -31,6 +41,8 @@ export const metadata: Metadata = { title: "Hospital | ThraCoin" };
 
 const SHOWN = 50;
 const STATUS = {
+  testing: { tone: "wait", label: "Testing" },
+  rejected: { tone: "bad", label: "Rejected" },
   available: { tone: "good", label: "Available" },
   used: { tone: "plain", label: "Used" },
   expired: { tone: "bad", label: "Expired" },
@@ -49,9 +61,12 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/hospital">, "searchP
   const { donor: chosenId } = await searchParams;
   const { org, wallet } = await requireRole("hospital");
   const db = await getDb();
-  const [bags, offers, balance, reward, activity] = await Promise.all([
+  const [bags, offers, knownDonors, deferrals, corrections, balance, reward, activity] = await Promise.all([
     listBags(db, org.id),
     listOffers(db, org.id),
+    listKnownDonors(db, org.id),
+    listDeferrals(db, org.id),
+    listCorrections(db, org.id),
     coinBalance(wallet),
     donationReward(),
     listActivity(db, wallet),
@@ -62,6 +77,9 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/hospital">, "searchP
   );
   const available = bags
     .filter((bag) => bag.status === "available")
+    .sort((x, y) => x.expiresOn.localeCompare(y.expiresOn));
+  const testing = bags
+    .filter((bag) => bag.status === "testing")
     .sort((x, y) => x.expiresOn.localeCompare(y.expiresOn));
   const stock = emptyStock();
   for (const bag of available) stock[bag.bloodGroup]++;
@@ -86,8 +104,43 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/hospital">, "searchP
           {
             id: "stock",
             label: "Blood stock",
+            count: testing.length,
             content: (
               <>
+                {testing.length > 0 && (
+                  <Section title="Waiting for test results">
+                    <Table headings={["Bag", "Group", "Donated", "Expires", "Lab result"]}>
+                      {testing.map((bag) => (
+                        <tr key={bag.id}>
+                          <td>{bag.bagNumber}</td>
+                          <td>{bag.bloodGroup}</td>
+                          <td className="whitespace-nowrap">{bag.donatedOn}</td>
+                          <td className="whitespace-nowrap">{bag.expiresOn}</td>
+                          <td className="flex flex-wrap gap-2">
+                            <ActionForm
+                              action={testResultAction.bind(null, bag.id, true)}
+                              submitLabel="Passed"
+                              confirmText={`Did bag ${bag.bagNumber} (${bag.bloodGroup}) pass every required lab test? It will be added to stock.`}
+                              className=""
+                              quiet
+                            />
+                            <ActionForm
+                              action={testResultAction.bind(null, bag.id, false)}
+                              submitLabel="Reject"
+                              confirmText={`Reject bag ${bag.bagNumber} (${bag.bloodGroup})? This can’t be undone.`}
+                              className=""
+                              quiet
+                            />
+                          </td>
+                        </tr>
+                      ))}
+                    </Table>
+                    <p className="mt-4 text-sm text-stone-600">
+                      These bags are not in stock and can’t be used. The reason for rejecting a bag
+                      is not stored here, and the donor does not see the result: tell them in private.
+                    </p>
+                  </Section>
+                )}
                 <Section title="Usable bags in stock">
                   <BloodBags stock={stock} />
                 </Section>
@@ -95,19 +148,14 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/hospital">, "searchP
           {available.length === 0 ? (
             <p>No usable bags in stock.</p>
           ) : (
-            <ActionForm action={markBagUsedAction} submitLabel="Mark as used">
-              <Select label="Bag (soonest expiry first)" name="bagId" required>
-                {available.map((bag) => (
-                  <option key={bag.id} value={bag.id}>
-                    {bag.bloodGroup} · {bag.bagNumber} · expires {bag.expiresOn}
-                  </option>
-                ))}
-              </Select>
-              <Field label="Hospital patient ID" name="patientId" required maxLength={50} />
-            </ActionForm>
+            <UseBag
+              bags={available.map(({ id, bloodGroup, bagNumber, expiresOn }) => ({
+                id, bloodGroup, bagNumber, expiresOn,
+              }))}
+            />
           )}
           <p className="mt-4 text-sm text-stone-600">
-            This does not check that the blood suits the patient. Staff must confirm that first.
+            Bags are matched by red cell group only. This does not replace the lab’s cross-match.
             The donor never sees the patient ID.
           </p>
         </Section>
@@ -165,6 +213,18 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/hospital">, "searchP
                 min={dateIn(1)}
                 max={dateIn(MAX_SHELF_DAYS)}
               />
+              <fieldset className="grid gap-2 sm:col-span-full">
+                <legend className="mb-2 text-sm font-medium">Health check</legend>
+                {Object.entries(HEALTH_CHECK).map(([name, label]) => (
+                  <label key={name} className="flex items-start gap-2 text-sm">
+                    <input type="checkbox" name={name} required className="mt-0.5 size-4 shrink-0 accent-blood-700" />
+                    {label}
+                  </label>
+                ))}
+                <p className="text-sm text-stone-600">
+                  If any of these is not true, do not take blood. Use “Donor can’t donate” below.
+                </p>
+              </fieldset>
             </div>
           </ActionForm>
           <p className="mt-4 text-sm text-stone-600">
@@ -173,6 +233,82 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/hospital">, "searchP
           </p>
         </Section>
                 </div>
+                <Section title="Correct a blood group">
+                  {knownDonors.length === 0 ? (
+                    <p>Donors who offered to donate or have donated here can be chosen here.</p>
+                  ) : (
+                    <ActionForm
+                      action={correctBloodGroupAction}
+                      submitLabel="Correct"
+                      confirmText="Has a lab confirmed the new blood group? All unused bags from this donor, at every hospital, leave the stock until they are tested and labelled again."
+                    >
+                      <Select label="Donor" name="donorId" required>
+                        {knownDonors.map(({ id, name, bloodGroup }) => (
+                          <option key={id} value={id}>{name} · now {bloodGroup} · #{id}</option>
+                        ))}
+                      </Select>
+                      <Select label="Reason" name="reason" required>
+                        {Object.entries(REASONS).map(([value, label]) => (
+                          <option key={value} value={value}>{label}</option>
+                        ))}
+                      </Select>
+                      <BloodGroupField label="Correct blood group" />
+                    </ActionForm>
+                  )}
+                </Section>
+                <Section title="Donor can’t donate">
+                  {knownDonors.length === 0 ? (
+                    <p>Donors who offered to donate or have donated here can be chosen here.</p>
+                  ) : (
+                    <ActionForm
+                      action={deferDonorAction}
+                      submitLabel="Save"
+                      confirmText="Have you told the donor in private? They will get no alerts and can’t donate at any hospital until this ends."
+                    >
+                      <Select label="Donor" name="donorId" required>
+                        {knownDonors.map(({ id, name, bloodGroup }) => (
+                          <option key={id} value={id}>{name} · {bloodGroup} · #{id}</option>
+                        ))}
+                      </Select>
+                      <Select label="How long" name="length" required>
+                        <option value="until">Until the date below</option>
+                        <option value="permanent">Permanently</option>
+                      </Select>
+                      <Field
+                        label="Can donate again from (leave empty if permanent)"
+                        name="until"
+                        type="date"
+                        min={dateIn(1)}
+                        max={dateIn(MAX_DEFERRAL_DAYS)}
+                      />
+                    </ActionForm>
+                  )}
+                  <p className="mt-4 text-sm text-stone-600">
+                    Keep the reason in your own medical records, not here. The donor sees your
+                    hospital’s name and the date. Other hospitals see only that the donor can’t donate.
+                  </p>
+                  {deferrals.length > 0 && (
+                    <div className="mt-6">
+                      <Table headings={["Donor", "Can donate again from", ""]}>
+                        {deferrals.map(({ id, name, until }) => (
+                          <tr key={id}>
+                            <td>{name}</td>
+                            <td>{until ?? "Never (permanent)"}</td>
+                            <td>
+                              <ActionForm
+                                action={liftDeferralAction.bind(null, id)}
+                                submitLabel="End now"
+                                confirmText={`Allow ${name} to donate again? Only do this after a medical decision.`}
+                                className=""
+                                quiet
+                              />
+                            </td>
+                          </tr>
+                        ))}
+                      </Table>
+                    </div>
+                  )}
+                </Section>
               </>
             ),
           },
@@ -180,6 +316,33 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/hospital">, "searchP
             id: "records",
             label: "Records",
             content: (
+              <>
+                {corrections.length > 0 && (
+                  <Section title="Blood group corrections">
+                    <Table headings={["Date", "Donor", "Change", "Reason", "Corrected by", "Your bags"]}>
+                      {corrections.map((change) => (
+                        <tr key={change.id}>
+                          <td className="whitespace-nowrap">{change.madeOn}</td>
+                          <td>{change.donor}</td>
+                          <td className="whitespace-nowrap">{change.oldGroup} → {change.newGroup}</td>
+                          <td>{REASONS[change.reason]}</td>
+                          <td>{change.hospital}</td>
+                          <td>
+                            {change.bags.map(({ bagNumber, used }) => (
+                              <p key={bagNumber}>
+                                {bagNumber}{" "}
+                                {used && <Badge tone="bad">Used as {change.oldGroup}</Badge>}
+                              </p>
+                            ))}
+                          </td>
+                        </tr>
+                      ))}
+                    </Table>
+                    <p className="mt-4 text-sm text-stone-600">
+                      If a bag was already used, tell the patient’s doctor at once.
+                    </p>
+                  </Section>
+                )}
       <Section title="Donation records">
         {bags.length > SHOWN && (
           <p className="mb-3 text-sm text-stone-600">
@@ -194,8 +357,19 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/hospital">, "searchP
               <td>{bag.donorName}</td>
               <td className="whitespace-nowrap">{bag.donatedOn}</td>
               <td className="whitespace-nowrap">{bag.expiresOn}</td>
-              <td><Badge tone={STATUS[bag.status].tone}>{STATUS[bag.status].label}</Badge></td>
-              <td>{bag.patientId ?? "–"}</td>
+              <td>
+                <Badge tone={STATUS[bag.status].tone}>{STATUS[bag.status].label}</Badge>
+                {bag.status === "available" && (
+                  <ActionForm
+                    action={testResultAction.bind(null, bag.id, false)}
+                    submitLabel="Reject"
+                    confirmText={`Take bag ${bag.bagNumber} (${bag.bloodGroup}) out of stock and reject it? This can’t be undone.`}
+                    className="mt-2"
+                    quiet
+                  />
+                )}
+              </td>
+              <td>{bag.patientId ? `${bag.patientId}${bag.patientGroup ? ` (${bag.patientGroup})` : ""}` : "–"}</td>
               <td>
                 {!bag.chainId ? (
                   "–"
@@ -214,6 +388,7 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/hospital">, "searchP
           ))}
         </Table>
       </Section>
+              </>
             ),
           },
           { id: "activity", label: "Blockchain", content: <ActivityList activity={activity} /> },

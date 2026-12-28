@@ -9,49 +9,58 @@ import {
   type Stock,
   type Urgency,
 } from "./blood-groups.ts";
-import { offerDonation, type Donor, waitingUntil } from "./donors.ts";
+import { currentDeferral, offerDonation, type Donor, waitingUntil } from "./donors.ts";
 import { WAIT_DAYS } from "./eligibility.ts";
 import { InputError, required } from "./input.ts";
 import type { Organization } from "./organizations.ts";
 
-export const ALERT_DAYS = 7;
+/** How long an alert stays open, by how soon the blood is needed. */
+export const ALERT_HOURS: Record<Urgency, number> = { now: 6, today: 24, week: 7 * 24 };
 export const MAX_MESSAGE = 400;
 
 export type Source = { name: string; city: string; bags: [BloodGroup, number][] };
 export type Found = { own: Source | null; others: Source[]; donors: number };
-export type HospitalAlert = {
+export type SentAlert = {
   id: number;
   bloodGroup: BloodGroup;
-  bags: number;
+  bags: number | null;
   urgency: Urgency;
   sentOn: string;
   replies: number;
 };
 export type DonorAlert = {
   id: number;
-  hospital: string;
-  city: string;
+  /** Null when the ministry sent it: the donor then chooses a hospital. */
+  hospital: string | null;
+  city: string | null;
   urgency: Urgency;
   message: string;
 };
 
-const OPEN = `not r.closed and r.created_at > now() - ${ALERT_DAYS} * interval '1 day'`;
+const OPEN = `not r.closed and r.created_at > now() - interval '1 hour' *
+  case r.urgency when 'now' then ${ALERT_HOURS.now} when 'today' then ${ALERT_HOURS.today}
+                 else ${ALERT_HOURS.week} end`;
 
 export function parseUrgency(value: string): Urgency {
   if (!isUrgency(value)) throw new InputError("Choose how soon the blood is needed.");
   return value;
 }
 
+/** Donors with a phone number who are not deferred and have finished waiting. Needs WAIT_DAYS as $1 and $2. */
+const READY = `d.phone is not null
+  and not exists (
+    select 1 from donations x where x.donor_id = d.id
+      and x.donated_at > now() - (case d.sex when 'female' then $1::int else $2::int end)
+                                 * interval '24 hours')
+  and not exists (
+    select 1 from deferrals f where f.donor_id = d.id and f.lifted_at is null
+      and (f.until is null or f.until > current_date))`;
+
 /** How many registered donors in each blood group have finished waiting. Only counts are shared. */
 export async function countReadyDonors(db: PGlite): Promise<Stock> {
   const { rows } = await db.query<{ blood_group: BloodGroup; count: number }>(
     `select d.blood_group, count(*)::int as count from donors d
-     where d.phone is not null
-       and not exists (
-         select 1 from donations x where x.donor_id = d.id
-           and x.donated_at > now() - (case d.sex when 'female' then $1::int else $2::int end)
-                                      * interval '24 hours')
-     group by d.blood_group`,
+     where ${READY} group by d.blood_group`,
     [WAIT_DAYS.female, WAIT_DAYS.male],
   );
   const ready = emptyStock();
@@ -92,16 +101,39 @@ export async function findBlood(
   };
 }
 
+/**
+ * Email addresses of donors who asked for alerts and can answer this one now.
+ * Only for sending: no hospital and not even the ministry may see them.
+ */
+export async function alertEmails(
+  db: PGlite,
+  hospitalId: number | null,
+  bloodGroup: BloodGroup,
+): Promise<string[]> {
+  const { rows } = await db.query<{ email: string }>(
+    `select distinct lower(d.email) as email from donors d
+     where d.email is not null and d.blood_group = any($3) and ${READY}`,
+    [
+      WAIT_DAYS.female,
+      WAIT_DAYS.male,
+      hospitalId === null ? [bloodGroup] : redCellDonors(bloodGroup),
+    ],
+  );
+  return rows.map((row) => row.email);
+}
+
+/** `hospitalId` is null for the ministry, here and below. */
 export async function sendAlert(
   db: PGlite,
-  hospitalId: number,
-  input: { bloodGroup: BloodGroup; bags: number; urgency: Urgency; message: string },
+  hospitalId: number | null,
+  input: { bloodGroup: BloodGroup; bags: number | null; urgency: Urgency; message: string },
 ): Promise<void> {
   const message = required(input.message, "Message", MAX_MESSAGE);
-  if (input.bags > 50) throw new InputError("Bags needed must be 50 or fewer.");
+  if (input.bags !== null && input.bags > 50) throw new InputError("Bags needed must be 50 or fewer.");
   await db.transaction(async (tx) => {
     const same = await tx.query(
-      `select 1 from blood_requests r where hospital_id = $1 and blood_group = $2 and ${OPEN}`,
+      `select 1 from blood_requests r 
+       where hospital_id is not distinct from $1::int and blood_group = $2 and ${OPEN}`,
       [hospitalId, input.bloodGroup],
     );
     if (same.rows.length > 0) {
@@ -115,24 +147,29 @@ export async function sendAlert(
   });
 }
 
-export async function closeAlert(db: PGlite, hospitalId: number, id: number): Promise<void> {
+export async function closeAlert(
+  db: PGlite,
+  hospitalId: number | null,
+  id: number,
+): Promise<void> {
   const { rows } = await db.query(
     `update blood_requests set closed = true
-     where id = $1 and hospital_id = $2 and not closed returning id`,
+     where id = $1 and hospital_id is not distinct from $2::int and not closed returning id`,
     [id, hospitalId],
   );
   if (rows.length === 0) throw new InputError("This alert is already closed.");
 }
 
-export async function listHospitalAlerts(
+export async function listSentAlerts(
   db: PGlite,
-  hospitalId: number,
-): Promise<HospitalAlert[]> {
-  const { rows } = await db.query<HospitalAlert>(
+  hospitalId: number | null,
+): Promise<SentAlert[]> {
+  const { rows } = await db.query<SentAlert>(
     `select r.id, r.blood_group as "bloodGroup", r.bags, r.urgency,
             to_char(r.created_at, 'YYYY-MM-DD') as "sentOn",
             (select count(*)::int from offers o where o.request_id = r.id) as replies
-     from blood_requests r where r.hospital_id = $1 and ${OPEN} order by r.id desc`,
+     from blood_requests r
+     where r.hospital_id is not distinct from $1::int and ${OPEN} order by r.id desc`,
     [hospitalId],
   );
   return rows;
@@ -144,29 +181,40 @@ export async function listDonorAlerts(
   donor: Donor,
   now: Date = new Date(),
 ): Promise<DonorAlert[]> {
-  if (await waitingUntil(db, donor, now)) return [];
+  if ((await currentDeferral(db, donor.id, now)) || (await waitingUntil(db, donor, now))) return [];
   const patients = BLOOD_GROUPS.filter((patient) =>
     redCellDonors(patient).includes(donor.bloodGroup),
   );
   const { rows } = await db.query<DonorAlert>(
     `select r.id, h.name as hospital, h.city, r.urgency, r.message
-     from blood_requests r join organizations h on h.id = r.hospital_id and h.active
-     where ${OPEN} and r.blood_group = any($1)
+     from blood_requests r left join organizations h on h.id = r.hospital_id and h.active
+     where ${OPEN} and case when r.hospital_id is null then r.blood_group = $3
+                            else h.id is not null and r.blood_group = any($1) end
      order by (lower(h.city) = lower($2)) desc nulls last,
               array_position(array['now', 'today', 'week'], r.urgency), r.id desc`,
-    [patients, donor.city],
+    [patients, donor.city, donor.bloodGroup],
   );
   return rows;
 }
 
-/** Shares the donor's details with the hospital that sent the alert, and nobody else. */
-export async function answerAlert(db: PGlite, donor: Donor, id: number): Promise<void> {
+/**
+ * Shares the donor's details with one hospital, and nobody else: the one that sent the alert or,
+ * if the ministry sent it, the one the donor chose.
+ */
+export async function answerAlert(
+  db: PGlite,
+  donor: Donor,
+  id: number,
+  chosenHospitalId?: number,
+): Promise<void> {
   if (!(await listDonorAlerts(db, donor)).some((alert) => alert.id === id)) {
     throw new InputError("This alert is closed or no longer matches you.");
   }
-  const { rows } = await db.query<{ hospital_id: number }>(
+  const { rows } = await db.query<{ hospital_id: number | null }>(
     "select hospital_id from blood_requests where id = $1",
     [id],
   );
-  await offerDonation(db, donor, rows[0].hospital_id, new Date(), id);
+  const hospitalId = rows[0].hospital_id ?? chosenHospitalId;
+  if (!hospitalId) throw new InputError("Choose a hospital.");
+  await offerDonation(db, donor, hospitalId, new Date(), id);
 }

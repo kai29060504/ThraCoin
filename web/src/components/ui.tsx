@@ -1,6 +1,6 @@
 import type { ComponentProps, ReactNode } from "react";
 import { NumberInput } from "@/components/number-input";
-import { BLOOD_GROUPS } from "@/lib/blood-groups";
+import { BLOOD_GROUPS, type BloodGroup } from "@/lib/blood-groups";
 
 const control =
   "mt-1.5 block w-full rounded-xl border border-stone-300 bg-white px-3 py-2.5 text-base transition hover:border-stone-400 sm:text-sm";
@@ -43,7 +43,13 @@ export function Select({
 }
 
 /** The eight blood groups as buttons. */
-export function BloodGroupField({ label }: { label: string }) {
+export function BloodGroupField({
+  label,
+  defaultValue,
+}: {
+  label: string;
+  defaultValue?: BloodGroup;
+}) {
   return (
     <fieldset className="sm:col-span-full">
       <legend className="text-sm font-medium">{label}</legend>
@@ -57,6 +63,7 @@ export function BloodGroupField({ label }: { label: string }) {
               type="radio"
               name="bloodGroup"
               value={group}
+              defaultChecked={group === defaultValue}
               required
               className="absolute inset-0 cursor-pointer opacity-0"
             />

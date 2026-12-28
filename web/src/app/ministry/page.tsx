@@ -3,6 +3,8 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import {
   addOrganizationAction,
+  alertShortageAction,
+  closeShortageAlertAction,
   markClaimPaidAction,
   mintAction,
   registerOrganizationAction,
@@ -16,11 +18,11 @@ import { Tabs } from "@/components/tabs";
 import { Badge, Field, Figure, Loading, PageTitle, Section, Select, Table } from "@/components/ui";
 import { listActivity } from "@/lib/activity";
 import { listHospitalStock, type HospitalStock } from "@/lib/blood-bank";
-import { BLOOD_GROUPS, LOW_STOCK, type Stock } from "@/lib/blood-groups";
+import { BLOOD_GROUPS, LOW_STOCK, type BloodGroup, type Stock } from "@/lib/blood-groups";
 import { chainRole, coinBalance, listClaims } from "@/lib/chain";
 import { latestMessages } from "@/lib/contact";
 import { getDb } from "@/lib/db";
-import { countReadyDonors } from "@/lib/find-blood";
+import { countReadyDonors, listSentAlerts, type SentAlert } from "@/lib/find-blood";
 import { listOrganizations, organizationNames, type Organization } from "@/lib/organizations";
 import { feeWalletStatus } from "@/lib/relayer";
 import { findShortages, SOON_DAYS, type Level, type Shortage } from "@/lib/shortages";
@@ -53,7 +55,7 @@ function withChain<T extends Organization>(orgs: T[]): Promise<OnChain<T>[]> {
 async function Dashboard() {
   const { wallet } = await requireRole("admin");
   const db = await getDb();
-  const [hospitals, stores, claims, names, messages, laterStock, readyDonors, fees, activity] =
+  const [hospitals, stores, claims, names, messages, laterStock, readyDonors, alerts, fees, activity] =
     await Promise.all([
     listHospitalStock(db).then(withChain),
     listOrganizations(db, "store").then(withChain),
@@ -62,6 +64,7 @@ async function Dashboard() {
     latestMessages(db),
     listHospitalStock(db, SOON_DAYS),
     countReadyDonors(db),
+    listSentAlerts(db, null),
     feeWalletStatus(),
     listActivity(db, wallet),
   ]);
@@ -113,7 +116,7 @@ async function Dashboard() {
                 )}
       {hospitals.length > 0 && (
         <Section title="Shortage warnings">
-          <Shortages shortages={shortages} readyDonors={readyDonors} />
+          <Shortages shortages={shortages} readyDonors={readyDonors} alerts={alerts} />
         </Section>
       )}
                 <Section title="Blood stock by hospital">
@@ -272,9 +275,30 @@ const LEVEL: Record<Level, { label: string; style: string }> = {
 };
 const count = (n: number, thing: string) => `${n} ${thing}${n === 1 ? "" : "s"}`;
 
-function Shortages({ shortages, readyDonors }: { shortages: Shortage[]; readyDonors: Stock }) {
+function Shortages({
+  shortages,
+  readyDonors,
+  alerts,
+}: {
+  shortages: Shortage[];
+  readyDonors: Stock;
+  alerts: SentAlert[];
+}) {
+  // Donors still see these, although the shortage is over.
+  const outdated = alerts.filter((sent) => !shortages.some(({ group }) => group === sent.bloodGroup));
+  const leftover = outdated.map((sent) => (
+    <div key={sent.id} className="mt-4 text-sm">
+      <p className="font-medium">{sent.bloodGroup} is no longer short, but its alert is still open.</p>
+      <DonorAlert group={sent.bloodGroup} needed={false} alert={sent} />
+    </div>
+  ));
   if (shortages.length === 0) {
-    return <p>No shortages. Every hospital has at least {LOW_STOCK} bags of each blood group.</p>;
+    return (
+      <>
+        <p>No shortages. Every hospital has at least {LOW_STOCK} bags of each blood group.</p>
+        {leftover}
+      </>
+    );
   }
   return (
     <>
@@ -282,7 +306,7 @@ function Shortages({ shortages, readyDonors }: { shortages: Shortage[]; readyDon
         The goal is at least {LOW_STOCK} usable bags of each blood group in every hospital. Moves
         are suggestions: the hospitals must agree first.
       </p>
-      <Table headings={["Group", "Warning", "Where", "What to do"]}>
+      <Table headings={["Group", "Warning", "Where", "What to do", "Donor alert"]}>
         {shortages.map(({ group, level, low, moves, missing, expiring }) => (
           <tr key={group} className="align-top">
             <th scope="row" className="text-base">{group}</th>
@@ -316,10 +340,52 @@ function Shortages({ shortages, readyDonors }: { shortages: Shortage[]; readyDon
                 </p>
               )}
             </td>
+            <td>
+              <DonorAlert
+                group={group}
+                needed={missing > 0 || level === "soon"}
+                alert={alerts.find((sent) => sent.bloodGroup === group)}
+              />
+            </td>
           </tr>
         ))}
       </Table>
+      {leftover}
     </>
+  );
+}
+
+function DonorAlert({
+  group,
+  needed,
+  alert,
+}: {
+  group: BloodGroup;
+  needed: boolean;
+  alert?: SentAlert;
+}) {
+  if (alert) {
+    return (
+      <div className="grid gap-2">
+        <p>Sent {alert.sentOn}. {alert.replies} {alert.replies === 1 ? "donor" : "donors"} replied.</p>
+        <ActionForm
+          action={closeShortageAlertAction.bind(null, alert.id)}
+          submitLabel="Close alert"
+          className=""
+          quiet
+        />
+      </div>
+    );
+  }
+  if (!needed) return "–";
+  return (
+    <ActionForm
+      action={alertShortageAction.bind(null, group)}
+      submitLabel="Alert donors"
+      confirmText={`Ask ${group} donors who can give now to help? They see it on their page, and those who asked for emails get one.`}
+      className=""
+      quiet
+    />
   );
 }
 
@@ -331,7 +397,7 @@ function StockTable({ hospitals }: { hospitals: HospitalStock[] }) {
   return (
     <>
       <p className="mb-3 text-sm text-stone-600">
-        Usable bags only. Used and expired bags are not counted. “Low” means fewer than {LOW_STOCK}.
+        Usable bags only. Untested, rejected, used and expired bags are not counted. “Low” means fewer than {LOW_STOCK}.
       </p>
       <Table headings={["Hospital", ...BLOOD_GROUPS, "Total"]}>
         {hospitals.map((hospital) => (

@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import { emptyStock, type BloodGroup, type Stock } from "./blood-groups.ts";
+import { emptyStock, redCellDonors, type BloodGroup, type Stock } from "./blood-groups.ts";
 import { checkWait, parseBloodGroup, parseSex } from "./donors.ts";
 import type { Sex } from "./eligibility.ts";
 import { InputError, required, walletAddress } from "./input.ts";
@@ -18,12 +18,14 @@ export type Bag = {
   donatedOn: string;
   expiresOn: string;
   patientId: string | null;
-  status: "available" | "expired" | "used";
+  patientGroup: BloodGroup | null;
+  status: "testing" | "available" | "rejected" | "expired" | "used";
 };
 export type Reward = { chainId: string; donorWallet: string };
 
-// A bag can be used up to and including its expiry date.
-const USABLE = "d.used_at is null and d.expires_on >= current_date";
+// A bag needs passed lab tests, and can be used up to and including its expiry date.
+const USABLE =
+  "d.used_at is null and d.test_status = 'passed' and d.expires_on >= current_date";
 
 /**
  * For the ministry: totals only, never donor or patient details.
@@ -54,10 +56,12 @@ export async function listBags(db: PGlite, hospitalId: number): Promise<Bag[]> {
             donors.blood_group as "bloodGroup", donors.name as "donorName",
             to_char(d.donated_at, 'YYYY-MM-DD') as "donatedOn",
             to_char(d.expires_on, 'YYYY-MM-DD') as "expiresOn",
-            d.patient_id as "patientId",
+            d.patient_id as "patientId", d.patient_group as "patientGroup",
             case when d.used_at is not null then 'used'
-                 when ${USABLE} then 'available'
-                 else 'expired' end as status
+                 when d.test_status = 'rejected' then 'rejected'
+                 when d.expires_on < current_date then 'expired'
+                 when d.test_status = 'testing' then 'testing'
+                 else 'available' end as status
      from donations d join donors on donors.id = d.donor_id
      where d.hospital_id = $1
      order by d.donated_at desc, d.id desc`,
@@ -76,6 +80,7 @@ export async function recordDonation(
     bloodGroup: string;
     bagNumber: string;
     expiresOn: string;
+    healthChecked: boolean;
   },
   now: Date = new Date(),
 ): Promise<Reward> {
@@ -84,6 +89,8 @@ export async function recordDonation(
   const bagNumber = required(input.bagNumber, "Bag number", 50);
   const sex = parseSex(input.sex);
   const bloodGroup = parseBloodGroup(input.bloodGroup);
+
+  if (!input.healthChecked) throw new InputError("Confirm every part of the health check first.");
 
   const today = Date.parse(now.toISOString().slice(0, 10));
   const expiry = /^\d{4}-\d{2}-\d{2}$/.test(input.expiresOn) ? Date.parse(input.expiresOn) : NaN;
@@ -138,8 +145,9 @@ export async function recordDonation(
     await checkWait(tx, { id: donor.id, sex }, now);
 
     await tx.query(
-      `insert into donations (chain_id, hospital_id, donor_id, bag_number, donated_at, expires_on)
-       values ($1, $2, $3, $4, $5, $6)`,
+      `insert into donations (chain_id, hospital_id, donor_id, bag_number, donated_at, expires_on,
+                              health_checked)
+       values ($1, $2, $3, $4, $5, $6, true)`,
       [chainId, hospitalId, donor.id, bagNumber, now, input.expiresOn],
     );
     await tx.query("delete from offers where donor_id = $1", [donor.id]);
@@ -163,20 +171,67 @@ export async function getReward(
   return rows[0];
 }
 
-/** Links a bag to the hospital's own patient ID and takes it out of stock. */
+/**
+ * Records the lab result of one of this hospital's bags. A bag that passed can still be rejected
+ * later, but a rejected bag can never come back into stock.
+ */
+export async function recordTestResult(
+  db: PGlite,
+  hospitalId: number,
+  bagId: number,
+  passed: boolean,
+): Promise<void> {
+  const { rows } = await db.query(
+    `update donations d set test_status = $3, tested_at = now()
+     from organizations h
+     where d.id = $1 and d.hospital_id = $2 and h.id = d.hospital_id and h.active
+       and d.used_at is null and d.test_status = any($4)
+     returning d.id`,
+    [
+      bagId,
+      hospitalId,
+      passed ? "passed" : "rejected",
+      passed ? ["testing"] : ["testing", "passed"],
+    ],
+  );
+  if (rows.length === 0) throw new InputError("This bag already has a result or was used.");
+}
+
+/**
+ * Links a bag to the hospital's own patient ID and takes it out of stock. Refuses red cells that
+ * never suit the patient. The cross-match itself happens in the lab: staff only confirm it here.
+ */
 export async function markBagUsed(
   db: PGlite,
   hospitalId: number,
   bagId: number,
-  patientId: string,
+  input: { patientId: string; patientGroup: string; crossMatched: boolean },
 ): Promise<void> {
-  const patient = required(patientId, "Patient ID", 50);
-  const { rows } = await db.query(
-    `update donations d set used_at = now(), patient_id = $3
-     from organizations h
-     where d.id = $1 and d.hospital_id = $2 and h.id = d.hospital_id and h.active and ${USABLE}
-     returning d.id`,
-    [bagId, hospitalId, patient],
-  );
-  if (rows.length === 0) throw new InputError("This bag is not available. It may be used or expired.");
+  const patient = required(input.patientId, "Patient ID", 50);
+  const patientGroup = parseBloodGroup(input.patientGroup);
+  if (!input.crossMatched) throw new InputError("Confirm the cross-match first.");
+  await db.transaction(async (tx) => {
+    // Locks the donor too, so the blood group cannot be corrected in between.
+    const { rows } = await tx.query<{ blood_group: BloodGroup }>(
+      `select donors.blood_group from donations d
+         join donors on donors.id = d.donor_id join organizations h on h.id = d.hospital_id
+       where d.id = $1 and d.hospital_id = $2 and h.active and ${USABLE} for update of d, donors`,
+      [bagId, hospitalId],
+    );
+    if (rows.length === 0) {
+      throw new InputError(
+        "This bag is not available. It may be untested, rejected, used or expired.",
+      );
+    }
+    if (!redCellDonors(patientGroup).includes(rows[0].blood_group)) {
+      throw new InputError(
+        `${rows[0].blood_group} blood does not suit a patient with ${patientGroup}. Choose another bag.`,
+      );
+    }
+    await tx.query(
+      `update donations set used_at = now(), patient_id = $2, patient_group = $3,
+              cross_matched = true where id = $1`,
+      [bagId, patient, patientGroup],
+    );
+  });
 }

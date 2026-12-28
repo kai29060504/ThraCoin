@@ -34,3 +34,19 @@ You can check out [the Next.js GitHub repository](https://github.com/vercel/next
 The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
 
 Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+
+## Email alerts to donors
+
+Alerts always appear on the donor page. To also email donors who asked for it:
+
+1. Create a [Brevo](https://www.brevo.com) account, add your address under Senders and confirm it.
+2. Create an API key there.
+3. Add these lines to `.env.local`, which must never be committed, and restart the app:
+
+```
+BREVO_API_KEY=your-key
+EMAIL_FROM=the-address-you-confirmed
+SITE_URL=https://your-public-site
+```
+
+`SITE_URL` adds a link to the donor page. Leave it out while the app runs only on your computer.
