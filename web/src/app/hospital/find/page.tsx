@@ -1,0 +1,58 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { Suspense } from "react";
+import { closeAlertAction } from "@/app/actions";
+import { ActionForm } from "@/components/action-form";
+import { FindBlood } from "@/components/find-blood";
+import { Loading, PageTitle, Section, Table } from "@/components/ui";
+import { URGENCY } from "@/lib/blood-groups";
+import { getDb } from "@/lib/db";
+import { ALERT_DAYS, listHospitalAlerts } from "@/lib/find-blood";
+import { requireRole } from "@/lib/viewer";
+
+export const metadata: Metadata = { title: "Find blood | ThraCoin" };
+
+export default function FindBloodPage() {
+  return (
+    <Suspense fallback={<Loading />}>
+      <Content />
+    </Suspense>
+  );
+}
+
+async function Content() {
+  const { org } = await requireRole("hospital");
+  const alerts = await listHospitalAlerts(await getDb(), org.id);
+  return (
+    <>
+      <Link href="/hospital" className="justify-self-start text-sm font-medium text-blood-700 hover:underline">← Back to {org.name}</Link>
+      <PageTitle title="Find blood" />
+      <FindBlood />
+      <Section title="Your open alerts">
+        {alerts.length === 0 ? (
+          <p>None. Alerts close by themselves after {ALERT_DAYS} days.</p>
+        ) : (
+          <Table headings={["Sent", "Patient's group", "Bags", "Needed", "Donors who replied", ""]}>
+            {alerts.map(({ id, sentOn, bloodGroup, bags, urgency, replies }) => (
+              <tr key={id}>
+                <td>{sentOn}</td>
+                <td>{bloodGroup}</td>
+                <td>{bags}</td>
+                <td>{URGENCY[urgency]}</td>
+                <td>{replies}</td>
+                <td>
+                  <ActionForm
+                    action={closeAlertAction.bind(null, id)}
+                    submitLabel="Close"
+                    className=""
+                    quiet
+                  />
+                </td>
+              </tr>
+            ))}
+          </Table>
+        )}
+      </Section>
+    </>
+  );
+}

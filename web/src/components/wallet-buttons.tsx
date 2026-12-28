@@ -1,0 +1,61 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { finishSignInAction, signOutAction, startSignInAction } from "@/app/actions";
+import { useFeedback } from "@/components/feedback";
+import { Spinner } from "@/components/icons";
+import { buttonStyle } from "@/components/ui";
+import { connect, createKey, deletePass, savePass, signSession, WalletError } from "@/lib/wallet";
+
+/** The only place that opens the wallet app. */
+export function ConnectWallet() {
+  const router = useRouter();
+  const { toast } = useFeedback();
+  const [busy, setBusy] = useState(false);
+
+  async function signIn() {
+    setBusy(true);
+    let error: string | undefined;
+    try {
+      const address = await connect();
+      const key = createKey();
+      const session = await startSignInAction(address, key.address);
+      const signature = await signSession(session);
+      const result = await finishSignInAction(session.nonce, signature);
+      error = result.error;
+      if (result.goTo) {
+        savePass({ session, signature, privateKey: key.privateKey });
+        router.push(result.goTo);
+      }
+    } catch (problem) {
+      error = problem instanceof WalletError ? problem.message : "Could not connect. Try again.";
+    }
+    if (error) toast({ text: error, warning: true });
+    setBusy(false);
+  }
+
+  return (
+    <button type="button" onClick={signIn} disabled={busy} className={buttonStyle}>
+      {busy && <Spinner />}
+      {busy ? "Check your wallet…" : "Connect wallet"}
+    </button>
+  );
+}
+
+export function SignOut() {
+  const router = useRouter();
+  return (
+    <button
+      type="button"
+      className="rounded-lg px-2 py-1 text-stone-600 hover:bg-stone-100 hover:text-stone-900"
+      onClick={async () => {
+        deletePass();
+        await signOutAction();
+        router.push("/");
+      }}
+    >
+      Sign out
+    </button>
+  );
+}

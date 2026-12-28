@@ -1,0 +1,363 @@
+import { formatEther, parseEther } from "ethers";
+import type { Metadata } from "next";
+import { Suspense } from "react";
+import {
+  addOrganizationAction,
+  markClaimPaidAction,
+  mintAction,
+  registerOrganizationAction,
+  removeOrganizationAction,
+} from "@/app/actions";
+import { ActionForm } from "@/components/action-form";
+import { ActivityList } from "@/components/activity";
+import { StockExplorer } from "@/components/blood-stock";
+import { AutoRefresh, Counter } from "@/components/live";
+import { Tabs } from "@/components/tabs";
+import { Badge, Field, Figure, Loading, PageTitle, Section, Select, Table } from "@/components/ui";
+import { listActivity } from "@/lib/activity";
+import { listHospitalStock, type HospitalStock } from "@/lib/blood-bank";
+import { BLOOD_GROUPS, LOW_STOCK, type Stock } from "@/lib/blood-groups";
+import { chainRole, coinBalance, listClaims } from "@/lib/chain";
+import { latestMessages } from "@/lib/contact";
+import { getDb } from "@/lib/db";
+import { countReadyDonors } from "@/lib/find-blood";
+import { listOrganizations, organizationNames, type Organization } from "@/lib/organizations";
+import { feeWalletStatus } from "@/lib/relayer";
+import { findShortages, SOON_DAYS, type Level, type Shortage } from "@/lib/shortages";
+import { NETWORK_NAME, shortAddress } from "@/lib/thracoin";
+import { requireRole } from "@/lib/viewer";
+
+export const metadata: Metadata = { title: "Ministry | ThraCoin" };
+
+export default function MinistryPage() {
+  return (
+    <Suspense fallback={<Loading />}>
+      <Dashboard />
+    </Suspense>
+  );
+}
+
+const LOW_FEES = parseEther("0.01");
+
+type OnChain<T> = T & { registered: boolean; balance: number };
+
+function withChain<T extends Organization>(orgs: T[]): Promise<OnChain<T>[]> {
+  return Promise.all(
+    orgs.map(async (org) => {
+      const [role, balance] = await Promise.all([chainRole(org.wallet), coinBalance(org.wallet)]);
+      return { ...org, registered: role === org.kind, balance };
+    }),
+  );
+}
+
+async function Dashboard() {
+  const { wallet } = await requireRole("admin");
+  const db = await getDb();
+  const [hospitals, stores, claims, names, messages, laterStock, readyDonors, fees, activity] =
+    await Promise.all([
+    listHospitalStock(db).then(withChain),
+    listOrganizations(db, "store").then(withChain),
+    listClaims(),
+    organizationNames(db),
+    latestMessages(db),
+    listHospitalStock(db, SOON_DAYS),
+    countReadyDonors(db),
+    feeWalletStatus(),
+    listActivity(db, wallet),
+  ]);
+
+  const shortages = findShortages(hospitals, laterStock);
+  const bags = hospitals.reduce(
+    (sum, { stock }) => sum + BLOOD_GROUPS.reduce((n, group) => n + stock[group], 0),
+    0,
+  );
+  const unpaid = claims.filter((claim) => !claim.paid);
+
+  return (
+    <>
+      <AutoRefresh seconds={20} />
+      <PageTitle title="Ministry dashboard" />
+      <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <Figure label="Usable bags" value={<Counter value={bags} />} />
+        <Figure label="Blood groups to watch" value={<Counter value={shortages.length} />} />
+        <Figure label="Hospitals and stores" value={<Counter value={hospitals.length + stores.length} />} />
+        <Figure
+          label="Owed to stores"
+          value={<Counter value={unpaid.reduce((sum, claim) => sum + claim.amount, 0)} unit=" THRA" />}
+        />
+      </dl>
+      {fees && fees.balance < LOW_FEES && (
+        <p className="rounded-2xl bg-amber-100 p-4 text-amber-950">
+          The fee wallet is almost empty. Send test ETH on {NETWORK_NAME} to{" "}
+          <strong className="break-all">{fees.address}</strong>, or nobody can confirm actions.
+        </p>
+      )}
+      {!fees && (
+        <p className="rounded-2xl bg-amber-100 p-4 text-amber-950">
+          The fee wallet is not set up, so actions cannot be sent to {NETWORK_NAME} yet. Run{" "}
+          <code>npm run setup:sepolia</code> in the web folder.
+        </p>
+      )}
+
+      <Tabs
+        tabs={[
+          {
+            id: "blood",
+            label: "Blood",
+            content: (
+              <>
+                {hospitals.length > 0 && (
+                  <Section title="Blood in stock">
+                    <StockExplorer hospitals={hospitals.map(({ id, name, stock }) => ({ id, name, stock }))} />
+                  </Section>
+                )}
+      {hospitals.length > 0 && (
+        <Section title="Shortage warnings">
+          <Shortages shortages={shortages} readyDonors={readyDonors} />
+        </Section>
+      )}
+                <Section title="Blood stock by hospital">
+                  <StockTable hospitals={hospitals} />
+                </Section>
+              </>
+            ),
+          },
+          {
+            id: "places",
+            label: "Hospitals and stores",
+            content: (
+              <>
+      <Section title="Hospitals and stores">
+        <Table headings={["Name", "Type", "City", "Wallet", "Coins", "Blockchain", ""]}>
+          {[...hospitals, ...stores].map((org) => (
+            <tr key={org.id}>
+              <td>{org.name}</td>
+              <td className="capitalize">{org.kind}</td>
+              <td>{org.city}</td>
+              <td title={org.wallet}>{shortAddress(org.wallet)}</td>
+              <td>{org.balance}</td>
+              <td>
+                {org.registered ? (
+                  <Badge tone="good">Registered</Badge>
+                ) : (
+                  <ActionForm
+                    action={registerOrganizationAction.bind(null, org.id)}
+                    submitLabel="Register"
+                    className=""
+                    quiet
+                  />
+                )}
+              </td>
+              <td>
+                <ActionForm
+                  action={removeOrganizationAction.bind(null, org.id)}
+                  submitLabel="Remove"
+                  confirmText={
+                    org.kind === "hospital"
+                      ? `Remove ${org.name}? Its records are kept, but its stock no longer counts and its unused coins are destroyed.`
+                      : `Remove ${org.name}? Coins it already accepted become a claim for you to pay.`
+                  }
+                  className=""
+                  quiet
+                />
+              </td>
+            </tr>
+          ))}
+        </Table>
+      </Section>
+                <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
+        {(["hospital", "store"] as const).map((kind) => (
+          <Section key={kind} title={kind === "hospital" ? "Add a hospital" : "Add a medical store"}>
+            <ActionForm action={addOrganizationAction.bind(null, kind)} submitLabel="Add">
+              <Field label="Name" name="name" required maxLength={100} />
+              <Field label="City" name="city" required maxLength={100} />
+              <Field label="Wallet address" name="wallet" required placeholder="0x…" />
+            </ActionForm>
+          </Section>
+        ))}
+                </div>
+              </>
+            ),
+          },
+          {
+            id: "coins",
+            label: "Coins",
+            count: unpaid.length,
+            content: (
+              <>
+        <Section title="Give coins to a hospital">
+          <ActionForm action={mintAction} submitLabel="Create and send coins">
+            <Select label="Hospital" name="hospitalId" required>
+              {hospitals.filter((org) => org.registered).map(({ id, name }) => (
+                <option key={id} value={id}>{name}</option>
+              ))}
+            </Select>
+            <Field label="Amount (THRA)" name="amount" type="number" min={1} max={999999999} required />
+          </ActionForm>
+        </Section>
+        <Section title="Store claims">
+          {claims.length === 0 ? (
+            <p>No claims yet.</p>
+          ) : (
+            <Table headings={["Claim", "Store", "Amount", "Status"]}>
+              {claims.map(({ id, store, amount, paid }) => (
+                <tr key={id}>
+                  <td>#{id}</td>
+                  <td>{names.get(store) ?? shortAddress(store)}</td>
+                  <td>{amount} THRA</td>
+                  <td>
+                    {paid ? (
+                      <Badge tone="good">Paid</Badge>
+                    ) : (
+                      <ActionForm
+                        action={markClaimPaidAction.bind(null, id)}
+                        submitLabel="Mark as paid"
+                        confirmText="Have you already paid this store? This only records the payment."
+                        className=""
+                        quiet
+                      />
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </Table>
+          )}
+        </Section>
+                {fees && (
+                  <Section title="Fee wallet">
+                    <p>
+                      {formatEther(fees.balance).slice(0, 8)} ETH left on {NETWORK_NAME}
+                    </p>
+                    <p className="mt-1 text-sm break-all text-stone-600">
+                      {fees.address} pays the network fee whenever someone confirms an action. It
+                      cannot move anyone’s coins.
+                    </p>
+                  </Section>
+                )}
+              </>
+            ),
+          },
+          {
+            id: "messages",
+            label: "Messages",
+            content: (
+      <Section title="Contact messages">
+        {messages.length === 0 ? (
+          <p>No messages yet.</p>
+        ) : (
+          <ul className="grid gap-4">
+            {messages.map(({ id, name, email, message, sentOn }) => (
+              <li key={id} className="text-sm">
+                <p className="font-medium">{name} · {email} · {sentOn}</p>
+                <p className="break-words whitespace-pre-wrap text-stone-700">{message}</p>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Section>
+            ),
+          },
+          { id: "activity", label: "Blockchain", content: <ActivityList activity={activity} /> },
+        ]}
+      />
+    </>
+  );
+}
+
+const LEVEL: Record<Level, { label: string; style: string }> = {
+  none: { label: "None left", style: "bg-blood-700 text-white" },
+  short: { label: "Shortage", style: "bg-blood-100 text-blood-800" },
+  uneven: { label: "Move bags", style: "bg-amber-100 text-amber-900" },
+  soon: { label: "Low soon", style: "bg-stone-200 text-stone-900" },
+};
+const count = (n: number, thing: string) => `${n} ${thing}${n === 1 ? "" : "s"}`;
+
+function Shortages({ shortages, readyDonors }: { shortages: Shortage[]; readyDonors: Stock }) {
+  if (shortages.length === 0) {
+    return <p>No shortages. Every hospital has at least {LOW_STOCK} bags of each blood group.</p>;
+  }
+  return (
+    <>
+      <p className="mb-3 text-sm text-stone-600">
+        The goal is at least {LOW_STOCK} usable bags of each blood group in every hospital. Moves
+        are suggestions: the hospitals must agree first.
+      </p>
+      <Table headings={["Group", "Warning", "Where", "What to do"]}>
+        {shortages.map(({ group, level, low, moves, missing, expiring }) => (
+          <tr key={group} className="align-top">
+            <th scope="row" className="text-base">{group}</th>
+            <td>
+              <span className={`rounded-full px-3 py-1 text-xs font-medium whitespace-nowrap ${LEVEL[level].style}`}>
+                {LEVEL[level].label}
+              </span>
+            </td>
+            <td>
+              {level === "soon" && <p>In {SOON_DAYS} days, unless restocked:</p>}
+              {low.map(({ name, bags }, i) => (
+                <p key={i}>{name}: {bags === 0 ? "none" : count(bags, "bag")}</p>
+              ))}
+            </td>
+            <td>
+              {moves.map(({ from, to, bags }, i) => (
+                <p key={i}>Move {count(bags, "bag")} from {from} to {to}.</p>
+              ))}
+              {missing > 0 && (
+                <p>
+                  {count(missing, "more bag")} needed from donors. {group} donors ready:{" "}
+                  {readyDonors[group]}.
+                </p>
+              )}
+              {level === "soon" && (
+                <p>Ask donors to give soon. {group} donors ready: {readyDonors[group]}.</p>
+              )}
+              {expiring > 0 && (
+                <p className="text-stone-600">
+                  Use first: {count(expiring, "bag")} will expire within {SOON_DAYS} days.
+                </p>
+              )}
+            </td>
+          </tr>
+        ))}
+      </Table>
+    </>
+  );
+}
+
+function StockTable({ hospitals }: { hospitals: HospitalStock[] }) {
+  if (hospitals.length === 0) return <p>No hospitals yet. Add the first one below.</p>;
+  const total = (hospital: HospitalStock) =>
+    BLOOD_GROUPS.reduce((sum, group) => sum + hospital.stock[group], 0);
+
+  return (
+    <>
+      <p className="mb-3 text-sm text-stone-600">
+        Usable bags only. Used and expired bags are not counted. “Low” means fewer than {LOW_STOCK}.
+      </p>
+      <Table headings={["Hospital", ...BLOOD_GROUPS, "Total"]}>
+        {hospitals.map((hospital) => (
+          <tr key={hospital.id}>
+            <th scope="row" className="font-medium">{hospital.name}</th>
+            {BLOOD_GROUPS.map((group) => {
+              const low = hospital.stock[group] < LOW_STOCK;
+              return (
+                <td key={group} className={low ? "bg-blood-50 pl-2 text-blood-800" : "pl-2"}>
+                  {hospital.stock[group]}{low && <span className="text-xs"> Low</span>}
+                </td>
+              );
+            })}
+            <td className="font-semibold">{total(hospital)}</td>
+          </tr>
+        ))}
+        <tr className="font-semibold">
+          <th scope="row">All hospitals</th>
+          {BLOOD_GROUPS.map((group) => (
+            <td key={group} className="pl-2">
+              {hospitals.reduce((sum, hospital) => sum + hospital.stock[group], 0)}
+            </td>
+          ))}
+          <td>{hospitals.reduce((sum, hospital) => sum + total(hospital), 0)}</td>
+        </tr>
+      </Table>
+    </>
+  );
+}

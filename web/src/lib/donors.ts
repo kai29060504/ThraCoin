@@ -1,0 +1,157 @@
+import type { PGlite } from "@electric-sql/pglite";
+import { BLOOD_GROUPS, type BloodGroup } from "./blood-groups.ts";
+import { hasWaitedLongEnough, nextDonationDate, type Sex } from "./eligibility.ts";
+import { InputError, required } from "./input.ts";
+
+export type Donor = {
+  id: number;
+  wallet: string;
+  name: string;
+  sex: Sex;
+  bloodGroup: BloodGroup;
+  city: string | null;
+  phone: string | null;
+  shopCode: string;
+};
+export type Offer = Donor & { answeredAlert: boolean };
+export type OwnDonation = { id: number; chainId: string | null; donatedOn: string; used: boolean };
+
+const COLUMNS = `donors.id, donors.wallet, donors.name, donors.sex,
+  donors.blood_group as "bloodGroup", donors.city, donors.phone, donors.shop_code as "shopCode"`;
+
+export function parseSex(value: string): Sex {
+  if (value !== "male" && value !== "female") throw new InputError("Choose a sex.");
+  return value;
+}
+
+export function parseBloodGroup(value: string): BloodGroup {
+  const group = BLOOD_GROUPS.find((known) => known === value);
+  if (!group) throw new InputError("Choose a blood group.");
+  return group;
+}
+
+export async function findDonor(db: PGlite, wallet: string): Promise<Donor | null> {
+  const { rows } = await db.query<Donor>(`select ${COLUMNS} from donors where wallet = $1`, [
+    wallet,
+  ]);
+  return rows[0] ?? null;
+}
+
+/** `wallet` must come from a signed-in session, so nobody can register someone else's. */
+export async function registerDonor(
+  db: PGlite,
+  wallet: string,
+  input: {
+    name: string;
+    sex: string;
+    bloodGroup: string;
+    city: string;
+    phone: string;
+    agreed: boolean;
+  },
+): Promise<void> {
+  const name = required(input.name, "Name");
+  const sex = parseSex(input.sex);
+  const bloodGroup = parseBloodGroup(input.bloodGroup);
+  const city = required(input.city, "City");
+  const phone = required(input.phone, "Phone number", 20);
+  if (!/^\+?[\d\s()-]{7,20}$/.test(phone)) throw new InputError("Enter a valid phone number.");
+  if (!input.agreed) throw new InputError("Please confirm your age and agree to share your details.");
+
+  await db.transaction(async (tx) => {
+    const org = await tx.query("select 1 from organizations where active and wallet = $1", [wallet]);
+    if (org.rows.length > 0) throw new InputError("This wallet belongs to a hospital or store.");
+    const { rows } = await tx.query(
+      `insert into donors (wallet, name, sex, blood_group, city, phone)
+       values ($1, $2, $3, $4, $5, $6) on conflict (wallet) do nothing returning id`,
+      [wallet, name, sex, bloodGroup, city, phone],
+    );
+    if (rows.length === 0) throw new InputError("This wallet is already registered.");
+  });
+}
+
+async function lastDonation(db: Pick<PGlite, "query">, donorId: number): Promise<Date | null> {
+  const { rows } = await db.query<{ at: Date | null }>(
+    "select max(donated_at) as at from donations where donor_id = $1",
+    [donorId],
+  );
+  return rows[0].at;
+}
+
+/** Throws if the donor gave blood too recently, at any hospital. */
+export async function checkWait(
+  db: Pick<PGlite, "query">,
+  donor: { id: number; sex: Sex },
+  now: Date,
+): Promise<void> {
+  const last = await lastDonation(db, donor.id);
+  if (hasWaitedLongEnough(donor.sex, last, now)) return;
+  const next = nextDonationDate(donor.sex, last)!.toISOString().slice(0, 10);
+  throw new InputError(`This donor must wait. The waiting period ends on ${next}.`);
+}
+
+/** The end of the donor's waiting period, or null if they can donate now. */
+export async function waitingUntil(
+  db: PGlite,
+  donor: Donor,
+  now: Date = new Date(),
+): Promise<string | null> {
+  const last = await lastDonation(db, donor.id);
+  if (hasWaitedLongEnough(donor.sex, last, now)) return null;
+  return nextDonationDate(donor.sex, last)!.toISOString().slice(0, 10);
+}
+
+/** Tells a hospital that the donor wants to come in. A newer offer replaces an older one. */
+export async function offerDonation(
+  db: PGlite,
+  donor: Donor,
+  hospitalId: number,
+  now: Date = new Date(),
+  requestId: number | null = null,
+): Promise<void> {
+  await db.transaction(async (tx) => {
+    const hospital = await tx.query(
+      "select 1 from organizations where id = $1 and kind = 'hospital' and active",
+      [hospitalId],
+    );
+    if (hospital.rows.length === 0) throw new InputError("Choose a hospital.");
+    await checkWait(tx, donor, now);
+    await tx.query(
+      `insert into offers (donor_id, hospital_id, request_id) values ($1, $2, $3)
+       on conflict (donor_id) do update set hospital_id = excluded.hospital_id,
+         request_id = excluded.request_id, created_at = now()`,
+      [donor.id, hospitalId, requestId],
+    );
+  });
+}
+
+export async function offeredHospital(db: PGlite, donorId: number): Promise<string | null> {
+  const { rows } = await db.query<{ name: string }>(
+    `select o.name from offers join organizations o on o.id = offers.hospital_id
+     where offers.donor_id = $1`,
+    [donorId],
+  );
+  return rows[0]?.name ?? null;
+}
+
+/** Donors who chose this hospital. Others' details are never shown to it. */
+export async function listOffers(db: PGlite, hospitalId: number): Promise<Offer[]> {
+  const { rows } = await db.query<Offer>(
+    `select ${COLUMNS}, offers.request_id is not null as "answeredAlert"
+     from offers join donors on donors.id = offers.donor_id
+     where offers.hospital_id = $1 order by offers.created_at`,
+    [hospitalId],
+  );
+  return rows;
+}
+
+/** Says only whether each bag was used: never where, when or for whom. */
+export async function listOwnDonations(db: PGlite, donorId: number): Promise<OwnDonation[]> {
+  const { rows } = await db.query<OwnDonation>(
+    `select id, chain_id as "chainId", to_char(donated_at, 'YYYY-MM-DD') as "donatedOn",
+            used_at is not null as used
+     from donations where donor_id = $1 order by donated_at desc`,
+    [donorId],
+  );
+  return rows;
+}
