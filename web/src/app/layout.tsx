@@ -41,7 +41,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
           {language === "dz" && (
             <PublicOnly donor>
               <p className="bg-amber-100 px-4 py-1.5 text-center text-xs text-amber-900">
-                <T>The Dzongkha text has not been checked by a fluent speaker yet. Consent and health information also shows the English text, which is the one that counts.</T>
+                <T>The Dzongkha text has not been checked by a fluent speaker yet. Where the English is shown too, the English counts.</T>
               </p>
             </PublicOnly>
           )}

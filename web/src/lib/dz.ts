@@ -246,6 +246,14 @@ export const DZONGKHA: Record<string, string> = {
     "ThraCoin བྱིན་ཡོདཔ་ཚུ་ བརྟག་དཔྱད་འབད་ཚུགསཔ་སྦེ་ blockchain ནང་ཐོ་བཀོད་འབདཝ་ཨིན། དེ་ནང་ དངུལ་ཁུག་གི་ཁ་བྱང་དང་ གྱངས་ཁ་ གང་བྱུང་ཨང་ཚུ་རྐྱངམ་ཅིག་འགྱོཝ་ཨིན།",
   "My blood group is": "ངེའི་ཁྲག་གི་སྡེ་ཚན་འདི་",
 
+  // Health answers without English, at the owner's request. Check these first too.
+  "Can I donate?": "ང་གིས་ ཁྲག་བྱིན་ཚུགས་ག",
+  "You must be 18 or older. Before every donation, hospital staff check your weight, blood pressure and health history, and tell you if you should wait.":
+    "ཁྱོད་ སྐྱེས་ལོ་ 18 ཡང་ན་ དེ་ལས་ལྷག་དགོ ཁྲག་མ་བྱིན་པའི་ཧེ་མ་ཨ་རྟག་ར་ སྨན་ཁང་གི་ལས་བྱེདཔ་གིས་ ཁྱོད་ཀྱི་ལྗིད་ཚད་དང་ ཁྲག་ཤེད་ གཟུགས་ཁམས་ཀྱི་ལོ་རྒྱུས་ བརྟག་དཔྱད་འབད་དེ་ ཁྱོད་སྒུག་དགོཔ་ཨིན་པ་ཅིན་ སླབ་འོང་།",
+  "How often can I donate?": "ང་གིས་ ཁྲག་ཐེངས་ག་དེམ་ཅིག་ བྱིན་ཚུགས།",
+  "Men can donate again after {1} days and women after {2} days. Your page counts the days for you.":
+    "ཕོ་སྐྱེས་ཀྱིས་ ཉིནམ་ {1} གི་ཤུལ་ལས་དང་ ཨམ་སྲུ་གིས་ ཉིནམ་ {2} གི་ཤུལ་ལས་ ལོག་བྱིན་ཚུགས། ཁྱོད་རའི་ཤོག་ལེབ་ཀྱིས་ ཉིནམ་གྱངས་ཁ་རྐྱབ་འོང་།",
+
   // Register and contact, longer texts
   "One donation can help more than one person.": "ཁྲག་ཐེངས་གཅིག་བྱིན་མི་གིས་ མི་གཅིག་ལས་ལྷག་སྟེ་ལུ་ཕན་ཐོགས་ཚུགས།",
   "Connect your wallet and fill in your details.": "དངུལ་ཁུག་མཐུད་དེ་ ཁྱོད་རའི་རྒྱས་བཤད་བཙུགས།",
@@ -346,8 +354,8 @@ export const DZONGKHA: Record<string, string> = {
 
 /** Consent, health and emergency texts. The website shows the English below each of them. */
 export const DZONGKHA_SAFETY: Record<string, string> = {
-  "The Dzongkha text has not been checked by a fluent speaker yet. Consent and health information also shows the English text, which is the one that counts.":
-    "རྫོང་ཁ་འདི་ རྫོང་ཁ་ལེགས་ཤོམ་ཤེས་མི་ཅིག་གིས་ ད་ཚུན་བརྟག་དཔྱད་འབད་མ་ཡོད། ཁས་ལེན་དང་གཟུགས་ཁམས་ཀྱི་བརྡ་དོན་ལུ་ ཨིང་སྐད་ཡང་ཡོད། ཨིང་སྐད་འདི་ ངེས་བདེན་སྦེ་བརྩིས།",
+  "The Dzongkha text has not been checked by a fluent speaker yet. Where the English is shown too, the English counts.":
+    "རྫོང་ཁ་འདི་ རྫོང་ཁ་ལེགས་ཤོམ་ཤེས་མི་ཅིག་གིས་ ད་ཚུན་བརྟག་དཔྱད་འབད་མ་ཡོད། ཨིང་སྐད་ཡང་ཡོད་མི་ནང་ ཨིང་སྐད་འདི་ ངེས་བདེན་སྦེ་བརྩིས།",
   "Not for emergencies. If someone needs blood urgently, call a hospital.":
     "འདི་ གློ་བུར་གྱི་དོན་ལུ་མེན། མི་ཅིག་ལུ་ ཁྲག་འཕྲལ་ལས་དགོ་པ་ཅིན་ སྨན་ཁང་ལུ་བརྒྱུད་འཕྲིན་གཏང་།",
   "Is it urgent?": "འཕྲལ་མགྱོགས་ཨིན་ན།",
@@ -355,12 +363,6 @@ export const DZONGKHA_SAFETY: Record<string, string> = {
     "འདི་ གློ་བུར་གྱི་དོན་ལུ་མེན། མི་ཅིག་ལུ་ ཁྲག་འཕྲལ་ལས་དགོ་པ་ཅིན་ སྨན་ཁང་ལུ་བརྒྱུད་འཕྲིན་གཏང་།",
 
   // Who can donate, and when
-  "Can I donate?": "ང་གིས་ ཁྲག་བྱིན་ཚུགས་ག",
-  "You must be 18 or older. Before every donation, hospital staff check your weight, blood pressure and health history, and tell you if you should wait.":
-    "ཁྱོད་ སྐྱེས་ལོ་ 18 ཡང་ན་ དེ་ལས་ལྷག་དགོ ཁྲག་མ་བྱིན་པའི་ཧེ་མ་ཨ་རྟག་ར་ སྨན་ཁང་གི་ལས་བྱེདཔ་གིས་ ཁྱོད་ཀྱི་ལྗིད་ཚད་དང་ ཁྲག་ཤེད་ གཟུགས་ཁམས་ཀྱི་ལོ་རྒྱུས་ བརྟག་དཔྱད་འབད་དེ་ ཁྱོད་སྒུག་དགོཔ་ཨིན་པ་ཅིན་ སླབ་འོང་།",
-  "How often can I donate?": "ང་གིས་ ཁྲག་ཐེངས་ག་དེམ་ཅིག་ བྱིན་ཚུགས།",
-  "Men can donate again after {1} days and women after {2} days. Your page counts the days for you.":
-    "ཕོ་སྐྱེས་ཀྱིས་ ཉིནམ་ {1} གི་ཤུལ་ལས་དང་ ཨམ་སྲུ་གིས་ ཉིནམ་ {2} གི་ཤུལ་ལས་ ལོག་བྱིན་ཚུགས། ཁྱོད་རའི་ཤོག་ལེབ་ཀྱིས་ ཉིནམ་གྱངས་ཁ་རྐྱབ་འོང་།",
   "You can help everyone": "ཁྱོད་ཀྱིས་ མི་ག་ར་ལུ་ གྲོགས་རམ་འབད་ཚུགས།",
   "You can help {1} of 8 blood groups": "ཁྱོད་ཀྱིས་ ཁྲག་གི་སྡེ་ཚན་ 8 ལས་ {1} ལུ་ གྲོགས་རམ་འབད་ཚུགས།",
   "For red cells only. The hospital always tests and matches the blood first.":

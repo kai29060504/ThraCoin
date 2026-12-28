@@ -172,7 +172,7 @@ wrote them. Numbers show as ༠ to ༩. Hospital, store and ministry pages are o
 
 All the words are in one file, `web/src/lib/dz.ts`, with the English beside them. **A fluent speaker has
 not checked them yet.** Until then, the website says so, and consent, health and emergency texts show
-the English below the Dzongkha. If you add or change a text on these pages, change it in that file too:
+the English below the Dzongkha, except in the questions on the home page. If you add or change a text on these pages, change it in that file too:
 a text that is not there shows in English.
 
 ## More
