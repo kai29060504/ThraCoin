@@ -3,6 +3,8 @@ import { Suspense } from "react";
 import {
   answerAlertAction,
   cancelOrderAction,
+  confirmDonationAction,
+  disputeDonationAction,
   offerDonationAction,
   payOrderAction,
   updateDonorAction,
@@ -25,7 +27,7 @@ import {
 } from "@/components/ui";
 import { listActivity } from "@/lib/activity";
 import { URGENCY } from "@/lib/blood-groups";
-import { coinBalance, isRewarded } from "@/lib/chain";
+import { coinBalance, rewardState } from "@/lib/chain";
 import { getDb } from "@/lib/db";
 import { currentDeferral, listOwnDonations, offeredHospital, waitingUntil } from "@/lib/donors";
 import { WAIT_DAYS } from "@/lib/eligibility";
@@ -70,9 +72,11 @@ async function Dashboard() {
   const deferred =
     deferral &&
     `${deferral.hospital} recorded that you can’t donate${deferral.until ? ` until ${deferral.until}` : ""}. Please contact them if you have questions.`;
-  const rewarded = await Promise.all(
-    donations.map(({ chainId }) => (chainId ? isRewarded(chainId) : false)),
+  const rewards = await Promise.all(
+    donations.map(({ chainId, disputed }) => (chainId && !disputed ? rewardState(chainId) : "none")),
   );
+  const given = donations.filter(({ disputed }) => !disputed).length;
+  const unconfirmed = donations.filter((_, i) => rewards[i] === "pending");
 
   return (
     <>
@@ -131,11 +135,30 @@ async function Dashboard() {
                 : "Choose a hospital below to offer your blood."}
             </p>
             <p className="mt-3 text-sm font-medium">
-              {donations.length} {donations.length === 1 ? "donation" : "donations"} so far
+              {given} {given === 1 ? "donation" : "donations"} so far
             </p>
           </div>
         </section>
       </div>
+
+      {unconfirmed.map(({ id, hospital, donatedOn }) => (
+        <section key={id} className="flex animate-rise flex-wrap items-center gap-5 rounded-3xl bg-coin p-6 text-blood-950">
+          <div className="min-w-56 grow">
+            <h2 className="text-lg font-semibold">Did you donate blood at {hospital}?</h2>
+            <p>Recorded on {donatedOn}. Confirm it to get your ThraCoin.</p>
+          </div>
+          <div className="flex flex-wrap items-start gap-2">
+            <ActionForm action={confirmDonationAction.bind(null, id)} submitLabel="Yes, I donated" className="" />
+            <ActionForm
+              action={disputeDonationAction.bind(null, id)}
+              submitLabel="This wasn’t me"
+              confirmText={`Are you sure you did not donate at ${hospital} on ${donatedOn}? The hospital gets the ThraCoin back and must check the blood. This can’t be undone.`}
+              className=""
+              quiet
+            />
+          </div>
+        </section>
+      ))}
 
       {alerts.length > 0 && (
         <Section title="Hospitals that need your help">
@@ -254,12 +277,38 @@ async function Dashboard() {
         {donations.length === 0 ? (
           <p>None yet.</p>
         ) : (
-          <Table headings={["Date", "Your blood", "ThraCoin"]}>
-            {donations.map(({ id, donatedOn, used }, i) => (
+          <Table headings={["Date", "Hospital", "Your blood", "ThraCoin"]}>
+            {donations.map(({ id, hospital, donatedOn, used, disputed }, i) => (
               <tr key={id}>
                 <td>{donatedOn}</td>
-                <td>{used ? "Used to help someone" : "Received by the hospital"}</td>
-                <td>{rewarded[i] ? <Badge tone="good">Received</Badge> : <Badge tone="wait">Not sent yet</Badge>}</td>
+                <td>{hospital}</td>
+                <td>
+                  {disputed
+                    ? "You said this wasn’t you"
+                    : used
+                      ? "Used to help someone"
+                      : "Received by the hospital"}
+                </td>
+                <td>
+                  {disputed ? (
+                    "–"
+                  ) : rewards[i] === "confirmed" ? (
+                    <Badge tone="good">Received</Badge>
+                  ) : rewards[i] === "pending" ? (
+                    <Badge tone="wait">Confirm it above</Badge>
+                  ) : (
+                    <>
+                      <Badge tone="wait">Not sent yet</Badge>
+                      <ActionForm
+                        action={disputeDonationAction.bind(null, id)}
+                        submitLabel="This wasn’t me"
+                        confirmText={`Are you sure you did not donate at ${hospital} on ${donatedOn}? The hospital must then check the blood. This can’t be undone.`}
+                        className="mt-2"
+                        quiet
+                      />
+                    </>
+                  )}
+                </td>
               </tr>
             ))}
           </Table>

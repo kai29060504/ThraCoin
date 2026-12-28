@@ -32,8 +32,18 @@ export async function donationReward(): Promise<number> {
   return Number(await coin.donationReward());
 }
 
-export async function isRewarded(chainId: string): Promise<boolean> {
-  return (await coin.donations(chainId)).hospital !== ZeroAddress;
+/** "none": not sent, or refused. "pending": the donor must still confirm it. */
+export type RewardState = "none" | "pending" | "confirmed";
+
+export async function rewardState(chainId: string): Promise<RewardState> {
+  const { hospital, confirmed } = await coin.donations(chainId);
+  return hospital === ZeroAddress ? "none" : confirmed ? "confirmed" : "pending";
+}
+
+/** The wallet that replaced this one, or null. */
+export async function movedTo(wallet: string): Promise<string | null> {
+  const next: string = await coin.movedTo(wallet);
+  return next === ZeroAddress ? null : next.toLowerCase();
 }
 
 export async function listClaims(): Promise<Claim[]> {
@@ -54,11 +64,11 @@ export async function listClaims(): Promise<Claim[]> {
 
 export const currentBlock = () => provider.getBlockNumber();
 
-/** Payments that could belong to this order, oldest first. */
+/** The payment for this order. Its ID is on the blockchain, and can be paid only once. */
 export async function findPayments(order: Payable): Promise<Payment[]> {
   const from = order.startBlock + 1;
   if ((await currentBlock()) < from) return [];
-  const paid = coin.filters.Redeemed(order.donorWallet, order.storeWallet);
+  const paid = coin.filters.Redeemed(null, null, null, order.saleId);
   const events = (await coin.queryFilter(paid, from)).filter(
     (event): event is EventLog => event instanceof EventLog,
   );
@@ -71,6 +81,9 @@ const PROBLEMS: Record<string, string> = {
   WrongRole: "This wallet is not registered on the blockchain for that.",
   AccountNotEligible: "This wallet already has another role or holds coins.",
   DonationAlreadyRecorded: "This reward was already sent.",
+  DonationNotPending: "This donation was already confirmed or refused.",
+  SaleAlreadyPaid: "This order is already paid.",
+  InvalidApproval: "The app's approval is no longer valid. Please try again.",
   DonatedTooRecently: "This donor was already rewarded within the waiting period.",
   ClaimNotPayable: "This claim was already paid.",
   OwnableUnauthorizedAccount: "Only the ministry can do that.",

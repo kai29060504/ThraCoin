@@ -56,3 +56,18 @@ SITE_URL=https://your-public-site
 Hospitals enter each donor's ID card number, so that one person cannot donate with two wallets.
 Only a code made with `DONOR_ID_KEY` is stored. `npm run setup:sepolia` creates that key in
 `.env.local` once. Keep a private backup: without it, no stored ID can be recognised again.
+
+## Moving to a new contract on Sepolia
+
+Donors confirm each donation before they get coins, and the app approves every donation and
+payment with `APPROVER_PRIVATE_KEY`. The contract must know the public address of that key, so run
+the setup before and after deploying:
+
+1. In `web/`: `npm run setup:sepolia`. It makes the key and prepares the deployment.
+2. In `contracts/`: `npm run deploy:sepolia`. The wallet that deploys becomes the ministry.
+3. In `web/`: `npm run setup:sepolia` again. It connects the app to the new contract.
+4. Restart the app. On the ministry page, register the hospitals and stores again and give the
+   hospitals coins.
+
+A new contract starts empty: coins and donations on the old one do not move. Keep
+`APPROVER_PRIVATE_KEY` private. If it leaks, the ministry must replace it with `setApprover`.

@@ -7,8 +7,14 @@ export default buildModule("ThraCoinModule", (m) => {
   // 3 months, the minimum for every donor. The app applies the 4-month wait for women.
   const interval = m.getParameter("minDonationInterval", 90n * 24n * 60n * 60n);
 
-  // Version 2 lets people confirm actions in the app. The new ID deploys it beside version 1.
-  const thraCoin = m.contract("ThraCoin", [ministry, reward, interval], { id: "ThraCoinV2" });
+  // The app's public approver address. `npm run setup:sepolia` in web/ makes the key for it.
+  const approver = m.getParameter<string>("approver");
+
+  // Version 3: donors confirm donations, and the app approves them. The new ID deploys it beside
+  // the older versions.
+  const thraCoin = m.contract("ThraCoinV3", [ministry, approver, reward, interval], {
+    id: "ThraCoinV3",
+  });
 
   return { thraCoin };
 });

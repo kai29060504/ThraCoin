@@ -29,3 +29,6 @@
 
 # Snapshot cheatcodes output
 /snapshots
+
+# Made by `npm run setup:sepolia` in web/
+/ignition/parameters.json

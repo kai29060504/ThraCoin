@@ -14,11 +14,21 @@ import {
   type Reward,
 } from "@/lib/blood-bank";
 import { HEALTH_CHECK, LOW_STOCK, MINISTRY_MESSAGE, standardMessage, type BloodGroup } from "@/lib/blood-groups";
-import { chainRole, currentBlock, findPayments, findProblem } from "@/lib/chain";
+import { approveDonation, approveSale } from "@/lib/approver";
+import {
+  chainRole,
+  currentBlock,
+  findPayments,
+  findProblem,
+  movedTo,
+  rewardState,
+} from "@/lib/chain";
 import { saveMessage } from "@/lib/contact";
 import { getDb, type Db } from "@/lib/db";
 import {
+  disputeDonation,
   offerDonation,
+  ownDonation,
   parseBloodGroup,
   registerDonor,
   removeOffer,
@@ -26,7 +36,7 @@ import {
 } from "@/lib/donors";
 import { correctBloodGroup } from "@/lib/corrections";
 import { deferDonor, liftDeferral } from "@/lib/deferrals";
-import { confirmedId, correctId } from "@/lib/donor-id";
+import { canMoveDonor, confirmedId, correctId, findDonorById, moveDonor } from "@/lib/donor-id";
 import { emailDonors } from "@/lib/email";
 import {
   alertEmails,
@@ -37,7 +47,7 @@ import {
   sendAlert,
   type Found,
 } from "@/lib/find-blood";
-import { InputError, required, wholeNumber } from "@/lib/input";
+import { InputError, required, walletAddress, wholeNumber } from "@/lib/input";
 import {
   addOrganization,
   getOrganization,
@@ -318,13 +328,45 @@ export async function markClaimPaidAction(claimId: number): Promise<Result> {
   });
 }
 
+/**
+ * Moves a donor who lost their wallet: first on the blockchain, then, when the form runs this
+ * again, in our records.
+ */
+export async function moveDonorAction(form: FormData): Promise<Result> {
+  return run(async (db) => {
+    const { wallet: from } = await as("admin");
+    const donor = await findDonorById(
+      db,
+      confirmedId(field(form, "idNumber"), field(form, "idNumberAgain")),
+    );
+    const next = walletAddress(field(form, "wallet"));
+    await canMoveDonor(db, donor.id, next);
+    const moved = await movedTo(donor.wallet);
+    if (!moved) {
+      return {
+        tx: { from, method: "moveWallet", args: [donor.wallet, next], about: donor.name },
+        runAgain: true,
+      };
+    }
+    if (moved !== next) {
+      throw new InputError(`This donor was already moved to ${moved}. Enter that wallet.`);
+    }
+    await moveDonor(db, donor.id, next);
+    return { message: `${donor.name} now uses the new wallet.` };
+  });
+}
+
 // --- Hospital ---
 
-const rewardTx = (from: string, reward: Reward): Tx => ({
-  from,
-  method: "recordDonation",
-  args: [reward.chainId, reward.donorWallet],
-});
+/** Only for a donation that passed every check in recordDonation. */
+async function rewardTx(from: string, reward: Reward): Promise<Tx> {
+  const { chainId, donorWallet } = reward;
+  const { deadline, signature } = await approveDonation(
+    { donationId: chainId, hospital: from, donor: donorWallet },
+    CONFIRM_SECONDS,
+  );
+  return { from, method: "recordDonation", args: [chainId, donorWallet, deadline, signature] };
+}
 
 export async function recordDonationAction(form: FormData): Promise<Result> {
   return run(async (db) => {
@@ -341,8 +383,9 @@ export async function recordDonationAction(form: FormData): Promise<Result> {
     });
     return {
       saved: "Donation recorded. The bag is waiting for its test results.",
-      tx: rewardTx(wallet, reward),
-      message: "Donation recorded and ThraCoin sent. The bag is waiting for its test results.",
+      tx: await rewardTx(wallet, reward),
+      message:
+        "Donation recorded. The donor gets the ThraCoin when they confirm it on their page. The bag is waiting for its test results.",
     };
   });
 }
@@ -351,7 +394,10 @@ export async function sendRewardAction(donationId: number): Promise<Result> {
   return run(async (db) => {
     const { wallet, org } = await as("hospital");
     const reward = await getReward(db, org.id, wholeNumber(String(donationId), "Donation"));
-    return { tx: rewardTx(wallet, reward), message: "ThraCoin sent." };
+    return {
+      tx: await rewardTx(wallet, reward),
+      message: "Sent. The donor gets the ThraCoin when they confirm it on their page.",
+    };
   });
 }
 
@@ -517,6 +563,34 @@ export async function closeAlertAction(id: number): Promise<Result> {
 
 // --- Donor ---
 
+export async function confirmDonationAction(id: number): Promise<Result> {
+  return run(async (db) => {
+    const { donor, wallet: from } = await as("donor");
+    const { chainId } = await ownDonation(db, donor.id, wholeNumber(String(id), "Donation"));
+    if (!chainId) throw new InputError("This donation has no reward.");
+    return {
+      tx: { from, method: "confirmDonation", args: [chainId] },
+      message: "Thank you. You received your ThraCoin.",
+    };
+  });
+}
+
+/** Refuses it on the blockchain first. The form then runs this again to update our records. */
+export async function disputeDonationAction(id: number): Promise<Result> {
+  return run(async (db) => {
+    const { donor, wallet: from } = await as("donor");
+    const donation = wholeNumber(String(id), "Donation");
+    const { chainId } = await ownDonation(db, donor.id, donation);
+    const state = chainId ? await rewardState(chainId) : "none";
+    if (state === "confirmed") throw new InputError("You already confirmed this donation.");
+    if (chainId && state === "pending") {
+      return { tx: { from, method: "cancelDonation", args: [chainId] }, runAgain: true };
+    }
+    await disputeDonation(db, donor.id, donation);
+    return { message: "Removed from your record. The hospital will check whose blood it is." };
+  });
+}
+
 export async function answerAlertAction(id: number, form: FormData): Promise<Result> {
   return run(async (db) => {
     const { donor } = await as("donor");
@@ -572,11 +646,14 @@ export async function offerDonationAction(form: FormData): Promise<Result> {
   });
 }
 
-const payTx = (from: string, order: Payable): Tx => ({
-  from,
-  method: "redeem",
-  args: [order.storeWallet, order.total],
-});
+async function payTx(from: string, order: Payable): Promise<Tx> {
+  const { saleId, storeWallet: store, total: amount } = order;
+  const { deadline, signature } = await approveSale(
+    { saleId, donor: from, store, amount },
+    CONFIRM_SECONDS,
+  );
+  return { from, method: "redeem", args: [saleId, store, amount, deadline, signature] };
+}
 
 /** The donor approves a sale that a store started. Never asks for a second payment. */
 export async function payOrderAction(orderId: number): Promise<Result> {
@@ -589,7 +666,7 @@ export async function payOrderAction(orderId: number): Promise<Result> {
       return { message: "This order is already paid." };
     }
     if (order.status !== "pending") throw new InputError("This order was cancelled.");
-    return { tx: payTx(wallet, order), checkOrder: order.id };
+    return { tx: await payTx(wallet, order), checkOrder: order.id };
   });
 }
 
@@ -642,7 +719,7 @@ export async function startSaleAction(form: FormData): Promise<Result> {
     let problem: string | null;
     try {
       const order = await getPayable(db, id, { storeId: org.id });
-      problem = await findProblem(payTx(order.donorWallet, order));
+      problem = await findProblem(await payTx(order.donorWallet, order));
     } catch (error) {
       await cancelOrder(db, id);
       throw error;

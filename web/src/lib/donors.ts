@@ -19,7 +19,14 @@ export type Donor = {
 export type Offer = Omit<Donor, "email"> & { answeredAlert: boolean };
 /** `until` is the first day the donor may give again, or null if that is never. */
 export type Deferral = { until: string | null; hospital: string };
-export type OwnDonation = { id: number; chainId: string | null; donatedOn: string; used: boolean };
+export type OwnDonation = {
+  id: number;
+  chainId: string | null;
+  hospital: string;
+  donatedOn: string;
+  used: boolean;
+  disputed: boolean;
+};
 
 const COLUMNS = `donors.id, donors.wallet, donors.name, donors.sex,
   donors.blood_group as "bloodGroup", donors.city, donors.phone, donors.shop_code as "shopCode"`;
@@ -113,7 +120,7 @@ export async function updateDonor(
 
 async function lastDonation(db: Pick<PGlite, "query">, donorId: number): Promise<Date | null> {
   const { rows } = await db.query<{ at: Date | null }>(
-    "select max(donated_at) as at from donations where donor_id = $1",
+    "select max(donated_at) as at from donations where donor_id = $1 and not disputed",
     [donorId],
   );
   return rows[0].at;
@@ -219,13 +226,44 @@ export async function removeOffer(db: PGlite, hospitalId: number, donorId: numbe
   if (rows.length === 0) throw new InputError("This offer is already gone.");
 }
 
-/** Says only whether each bag was used: never where, when or for whom. */
+/** Names the hospital that took the blood. Of its use, says only whether: never where or for whom. */
 export async function listOwnDonations(db: PGlite, donorId: number): Promise<OwnDonation[]> {
   const { rows } = await db.query<OwnDonation>(
-    `select id, chain_id as "chainId", to_char(donated_at, 'YYYY-MM-DD') as "donatedOn",
-            used_at is not null as used
-     from donations where donor_id = $1 order by donated_at desc`,
+    `select d.id, d.chain_id as "chainId", h.name as hospital,
+            to_char(d.donated_at, 'YYYY-MM-DD') as "donatedOn",
+            d.used_at is not null as used, d.disputed
+     from donations d join organizations h on h.id = d.hospital_id
+     where d.donor_id = $1 order by d.donated_at desc`,
     [donorId],
   );
   return rows;
+}
+
+/** The donor's own donation that they have not disputed. Returns its ID on the blockchain. */
+export async function ownDonation(
+  db: PGlite,
+  donorId: number,
+  id: number,
+): Promise<{ chainId: string | null }> {
+  const { rows } = await db.query<{ chainId: string | null }>(
+    `select chain_id as "chainId" from donations where id = $1 and donor_id = $2 and not disputed`,
+    [id, donorId],
+  );
+  if (!rows[0]) throw new InputError("This donation is not in your list.");
+  return rows[0];
+}
+
+/**
+ * The donor says this was not them. The donation no longer counts for them, and because nobody
+ * knows whose blood it is, an unused bag leaves the stock until the hospital has checked it.
+ */
+export async function disputeDonation(db: PGlite, donorId: number, id: number): Promise<void> {
+  const { rows } = await db.query(
+    `update donations set disputed = true,
+            test_status = case when used_at is null and test_status = 'passed' then 'testing'
+                               else test_status end
+     where id = $1 and donor_id = $2 and not disputed returning id`,
+    [id, donorId],
+  );
+  if (rows.length === 0) throw new InputError("This donation is not in your list.");
 }

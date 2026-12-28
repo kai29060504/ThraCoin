@@ -7,6 +7,7 @@ import {
   closeShortageAlertAction,
   markClaimPaidAction,
   mintAction,
+  moveDonorAction,
   registerOrganizationAction,
   removeOrganizationAction,
 } from "@/app/actions";
@@ -238,6 +239,23 @@ async function Dashboard() {
                   </Section>
                 )}
               </>
+            ),
+          },
+          {
+            id: "donors",
+            label: "Lost wallets",
+            content: (
+              <Section title="Move a donor to a new wallet">
+                <ActionForm action={moveDonorAction} submitLabel="Move donor">
+                  <Field label="Donor’s ID card number" name="idNumber" required maxLength={40} />
+                  <Field label="ID card number again" name="idNumberAgain" required maxLength={40} />
+                  <Field label="New wallet address" name="wallet" required placeholder="0x…" />
+                </ActionForm>
+                <p className="mt-4 text-sm text-stone-600">
+                  Do this only with the donor and their ID card in front of you. Their coins, waiting
+                  period and records move to the new wallet, and the old one stops working for good.
+                </p>
+              </Section>
             ),
           },
           {

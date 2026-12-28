@@ -11,8 +11,10 @@ const { ethers } = await network.create({ network: "localhost", override: { url 
 const signers = await ethers.getSigners();
 const [ministry, city, lakeside, hill, store] = signers;
 
-const coin = await ethers.deployContract("ThraCoin", [
+// The website's local approver. See web/src/lib/approver.ts.
+const coin = await ethers.deployContract("ThraCoinV3", [
   ministry.address,
+  signers[18].address,
   10n,
   90n * 24n * 60n * 60n,
 ]);

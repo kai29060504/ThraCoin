@@ -1,8 +1,8 @@
-// Connects the app to the newest ThraCoin contract on Sepolia, and gives the app a fee wallet.
-// Run it after `npm run deploy:sepolia` in contracts/. It is safe to run again.
+// Makes the app's keys, and connects the app to the newest ThraCoin contract on Sepolia.
+// Run it before and after `npm run deploy:sepolia` in contracts/. It is safe to run again.
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { formatEther, JsonRpcProvider, Wallet } from "ethers";
+import { Contract, formatEther, JsonRpcProvider, Wallet } from "ethers";
 
 const ENV = new URL("../.env.local", import.meta.url);
 const DEPLOYED = new URL(
@@ -10,14 +10,10 @@ const DEPLOYED = new URL(
   import.meta.url,
 );
 
+const PARAMETERS = new URL("../../contracts/ignition/parameters.json", import.meta.url);
 const address =
   existsSync(DEPLOYED) &&
-  JSON.parse(readFileSync(DEPLOYED, "utf8"))["ThraCoinModule#ThraCoinV2"];
-if (!address) {
-  console.error("The new contract is not on Sepolia yet. In the contracts folder, run:");
-  console.error("  npm run deploy:sepolia");
-  process.exit(1);
-}
+  JSON.parse(readFileSync(DEPLOYED, "utf8"))["ThraCoinModule#ThraCoinV3"];
 
 const lines = existsSync(ENV) ? readFileSync(ENV, "utf8").split(/\r?\n/) : [];
 const read = (name) =>
@@ -28,6 +24,22 @@ function set(name, value) {
   else lines.push(`${name}=${value}`);
 }
 
+const save = () => writeFileSync(ENV, `${lines.filter((line) => line.trim()).join("\n")}\n`);
+
+// Approves donations and payments after the app's checks. The contract stores its address.
+if (!read("APPROVER_PRIVATE_KEY")) set("APPROVER_PRIVATE_KEY", Wallet.createRandom().privateKey);
+const approver = new Wallet(read("APPROVER_PRIVATE_KEY")).address;
+if (!address) {
+  save();
+  const parameters = { ThraCoinModule: { approver } };
+  writeFileSync(PARAMETERS, `${JSON.stringify(parameters, null, 2)}\n`);
+  console.log(`\nThe app's approver address: ${approver}`);
+  console.log("\nThe new contract is not on Sepolia yet. In the contracts folder, run:");
+  console.log("  npm run deploy:sepolia");
+  console.log("Then run this again.\n");
+  process.exit(0);
+}
+
 set("NEXT_PUBLIC_CHAIN_ID", "11155111");
 set("NEXT_PUBLIC_THRACOIN_ADDRESS", address);
 if (!read("RPC_URL")) set("RPC_URL", "https://ethereum-sepolia-rpc.publicnode.com");
@@ -36,12 +48,21 @@ if (!read("THRACOIN_DATA_DIR")) set("THRACOIN_DATA_DIR", ".data/sepolia");
 if (!read("RELAYER_PRIVATE_KEY")) set("RELAYER_PRIVATE_KEY", Wallet.createRandom().privateKey);
 // Protects donors' ID card numbers. If it is lost or changed, no stored ID can be recognised again.
 if (!read("DONOR_ID_KEY")) set("DONOR_ID_KEY", randomBytes(32).toString("hex"));
-writeFileSync(ENV, `${lines.filter((line) => line.trim()).join("\n")}\n`);
+save();
 
 const fees = new Wallet(read("RELAYER_PRIVATE_KEY")).address;
 console.log(`\nThe app now uses the contract ${address}`);
 console.log(`\nFee wallet: ${fees}`);
 const provider = new JsonRpcProvider(read("RPC_URL"), 11155111, { staticNetwork: true });
+try {
+  const coin = new Contract(address, ["function approver() view returns (address)"], provider);
+  if ((await coin.approver()) !== approver) {
+    console.log("\nWARNING: the contract expects another approver, so donations and payments will fail.");
+    console.log(`The ministry must call setApprover(${approver}) on the contract.`);
+  }
+} catch {
+  console.log("Could not check the approver.");
+}
 try {
   const balance = await provider.getBalance(fees);
   console.log(`Balance:    ${formatEther(balance)} SepoliaETH`);

@@ -22,7 +22,8 @@ export const THRACOIN_ABI = [
   "function roleOf(address) view returns (uint8)",
   "function balanceOf(address) view returns (uint256)",
   "function donationReward() view returns (uint256)",
-  "function donations(bytes32) view returns (address hospital, address donor, uint64 timestamp, uint256 reward)",
+  "function donations(bytes32) view returns (address hospital, address donor, uint64 timestamp, uint64 previousAt, bool confirmed, uint256 reward)",
+  "function movedTo(address) view returns (address)",
   "function claimCount() view returns (uint256)",
   "function claims(uint256) view returns (address store, uint256 amount, bool paid)",
   "function addHospital(address)",
@@ -31,14 +32,20 @@ export const THRACOIN_ABI = [
   "function removeStore(address)",
   "function mintToHospital(address, uint256)",
   "function markClaimPaid(uint256)",
-  "function recordDonation(bytes32, address)",
-  "function redeem(address, uint256)",
+  "function recordDonation(bytes32, address, uint256, bytes)",
+  "function confirmDonation(bytes32)",
+  "function cancelDonation(bytes32)",
+  "function redeem(bytes32, address, uint256, uint256, bytes)",
+  "function moveWallet(address, address)",
   "function claimReimbursement(uint256) returns (uint256)",
-  "event Redeemed(address indexed donor, address indexed store, uint256 amount)",
+  "event Redeemed(address indexed donor, address indexed store, uint256 amount, bytes32 indexed saleId)",
   "error WrongRole(address)",
   "error AccountNotEligible(address)",
   "error DonationAlreadyRecorded(bytes32)",
   "error DonatedTooRecently(uint256)",
+  "error DonationNotPending(bytes32)",
+  "error SaleAlreadyPaid(bytes32)",
+  "error InvalidApproval()",
   "error ClaimNotPayable(uint256)",
   "error OwnableUnauthorizedAccount(address)",
   "error ERC20InsufficientBalance(address, uint256, uint256)",
@@ -56,7 +63,10 @@ const METHODS = [
   "mintToHospital",
   "markClaimPaid",
   "recordDonation",
+  "confirmDonation",
+  "cancelDonation",
   "redeem",
+  "moveWallet",
   "claimReimbursement",
 ] as const;
 export type Method = (typeof METHODS)[number];
@@ -94,8 +104,14 @@ export function describe(
       return { title: "Mark a claim as paid", detail: `Claim #${args[0]}` };
     case "recordDonation":
       return { title: "Reward a donor", detail: `Donation by ${to(args[1])}` };
+    case "confirmDonation":
+      return { title: "Confirm your donation", detail: "You receive the ThraCoin" };
+    case "cancelDonation":
+      return { title: "Refuse a donation", detail: "The hospital gets the ThraCoin back" };
+    case "moveWallet":
+      return { title: "Move a donor to a new wallet", detail: `${to(args[0])} to ${to(args[1])}` };
     case "redeem":
-      return { title: "Pay a medical store", detail: `${args[1]} THRA to ${to(args[0])}` };
+      return { title: "Pay a medical store", detail: `${args[2]} THRA to ${to(args[1])}` };
     case "claimReimbursement":
       return { title: "Claim money from the ministry", detail: `${args[0]} THRA` };
   }

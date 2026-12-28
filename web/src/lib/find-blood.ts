@@ -57,7 +57,7 @@ export function parseUrgency(value: string): Urgency {
 /** Donors with a phone number who are not deferred and have finished waiting. Needs WAIT_DAYS as $1 and $2. */
 const READY = `d.phone is not null
   and not exists (
-    select 1 from donations x where x.donor_id = d.id
+    select 1 from donations x where x.donor_id = d.id and not x.disputed
       and x.donated_at > now() - (case d.sex when 'female' then $1::int else $2::int end)
                                  * interval '24 hours')
   and not exists (

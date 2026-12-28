@@ -81,3 +81,56 @@ export async function correctId(
     ]);
   });
 }
+
+/** For the ministry, which sees only the name of the person whose card it has checked. */
+export async function findDonorById(
+  db: PGlite,
+  idNumber: string,
+): Promise<{ id: number; name: string; wallet: string }> {
+  const { rows } = await db.query<{ id: number; name: string; wallet: string }>(
+    "select id, name, wallet from donors where id_code = $1",
+    [donorIdCode(idNumber)],
+  );
+  if (!rows[0]) {
+    throw new InputError("No donor has this ID card. A hospital that knows them can add it first.");
+  }
+  return rows[0];
+}
+
+/** Refuses a wallet that already belongs to someone. An empty registration does not count. */
+async function checkNewWallet(db: Pick<PGlite, "query">, donorId: number, wallet: string) {
+  const taken = await db.query(
+    `select 1 from organizations where active and wallet = $1
+     union all
+     select 1 from donors d where d.wallet = $1 and (d.id = $2 or d.id_code is not null
+       or exists (select 1 from donations x where x.donor_id = d.id)
+       or exists (select 1 from orders x where x.donor_id = d.id)
+       or exists (select 1 from deferrals x where x.donor_id = d.id)
+       or exists (select 1 from group_corrections x where x.donor_id = d.id)
+       or exists (select 1 from id_corrections x where x.donor_id = d.id))`,
+    [wallet, donorId],
+  );
+  if (taken.rows.length > 0) throw new InputError("The new wallet is already in use.");
+}
+
+/** Run this before the blockchain step, which cannot be undone. */
+export const canMoveDonor = checkNewWallet;
+
+/** Gives a donor's records to their new wallet. The blockchain must have moved the coins already. */
+export async function moveDonor(db: PGlite, donorId: number, wallet: string): Promise<void> {
+  await db.transaction(async (tx) => {
+    const { rows } = await tx.query<{ wallet: string }>(
+      "select wallet from donors where id = $1 for update",
+      [donorId],
+    );
+    await checkNewWallet(tx, donorId, wallet);
+    // They may have registered again before asking for help.
+    await tx.query("delete from offers where donor_id = (select id from donors where wallet = $1)", [
+      wallet,
+    ]);
+    await tx.query("delete from donors where wallet = $1", [wallet]);
+    await tx.query("update donors set wallet = $2 where id = $1", [donorId, wallet]);
+    await tx.query("update transactions set wallet = $2 where wallet = $1", [rows[0].wallet, wallet]);
+    await tx.query("delete from sessions where wallet = $1", [rows[0].wallet]);
+  });
+}

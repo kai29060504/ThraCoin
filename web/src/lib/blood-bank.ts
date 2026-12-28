@@ -25,6 +25,8 @@ export type Bag = {
   expiresOn: string;
   patientId: string | null;
   patientGroup: BloodGroup | null;
+  /** The donor on record says this blood is not theirs. */
+  disputed: boolean;
   status: "testing" | "available" | "rejected" | "expired" | "used" | "moving" | "sent";
 };
 export type Reward = { chainId: string; donorWallet: string };
@@ -70,7 +72,7 @@ export async function listBags(db: PGlite, hospitalId: number): Promise<Bag[]> {
             donors.blood_group as "bloodGroup", case when d.hospital_id = $1 then donors.name end as "donorName",
             case when d.hospital_id <> $1 then source.name end as "from",
             case when ${HOLDER} <> $1 then holder.name end as "sentTo",
-            to_char(d.donated_at, 'YYYY-MM-DD') as "donatedOn",
+            d.disputed, to_char(d.donated_at, 'YYYY-MM-DD') as "donatedOn",
             to_char(d.expires_on, 'YYYY-MM-DD') as "expiresOn",
             case when ${HOLDER} = $1 then d.patient_id end as "patientId",
             case when ${HOLDER} = $1 then d.patient_group end as "patientGroup",
@@ -189,7 +191,7 @@ export async function getReward(
   const { rows } = await db.query<Reward>(
     `select d.chain_id as "chainId", donors.wallet as "donorWallet"
      from donations d join donors on donors.id = d.donor_id
-     where d.id = $1 and d.hospital_id = $2 and d.chain_id is not null`,
+     where d.id = $1 and d.hospital_id = $2 and d.chain_id is not null and not d.disputed`,
     [donationId, hospitalId],
   );
   if (!rows[0]) throw new InputError("This donation has no reward to send.");

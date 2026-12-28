@@ -36,6 +36,7 @@ export type Payable = {
   status: OrderStatus;
   total: number;
   startBlock: number;
+  saleId: string;
   donorWallet: string;
   storeWallet: string;
 };
@@ -256,7 +257,7 @@ export async function getPayable(
   const [column, partyId] =
     "donorId" in party ? ["donor_id", party.donorId] : ["store_id", party.storeId];
   const { rows } = await db.query<Payable>(
-    `select o.id, o.status, o.total, o.start_block as "startBlock",
+    `select o.id, o.status, o.total, o.start_block as "startBlock", o.sale_id as "saleId",
             d.wallet as "donorWallet", s.wallet as "storeWallet"
      from orders o join donors d on d.id = o.donor_id join organizations s on s.id = o.store_id
      where o.id = $1 and o.${column} = $2`,

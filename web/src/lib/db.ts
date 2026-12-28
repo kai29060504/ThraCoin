@@ -103,6 +103,9 @@ export const SCHEMA = `
   -- The alert that brought the donor, so that the alert still counts them after they donated.
   alter table donations add column if not exists request_id integer references blood_requests;
 
+  -- The donor said that this donation was not theirs. It then no longer counts for them.
+  alter table donations add column if not exists disputed boolean not null default false;
+
   -- Bags sent from one hospital to another. A bag on the way is nobody's stock.
   create table if not exists transfers (
     id integer generated always as identity primary key,
@@ -186,6 +189,10 @@ export const SCHEMA = `
     unique (tx_hash, log_index)
   );
   alter table orders alter column code drop not null;
+  -- Random ID for the blockchain, which accepts one payment for it.
+  alter table orders add column if not exists sale_id text not null default
+    ('0x' || replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', ''));
+  create unique index if not exists orders_sale_id on orders (sale_id);
 
   -- Links to what each wallet did on the blockchain.
   create table if not exists transactions (

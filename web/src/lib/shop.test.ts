@@ -65,7 +65,9 @@ beforeEach(async () => {
 test("a paid order lowers stock and counts as sold; an unpaid one only reserves", async () => {
   const id = await sell(DONOR, item, 4, 7);
   assert.deepEqual([(await only()).stock, (await only()).sold], [6, 0]);
-  assert.deepEqual(await getPayable(db, id, { donorId: DONOR }), {
+  const { saleId, ...payable } = await getPayable(db, id, { donorId: DONOR });
+  assert.match(saleId, /^0x[0-9a-f]{64}$/);
+  assert.deepEqual(payable, {
     id,
     status: "pending",
     total: 12,

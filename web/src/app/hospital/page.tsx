@@ -35,7 +35,7 @@ import {
 import { listActivity } from "@/lib/activity";
 import { listBags, MAX_SHELF_DAYS } from "@/lib/blood-bank";
 import { emptyStock, HEALTH_CHECK } from "@/lib/blood-groups";
-import { coinBalance, donationReward, isRewarded } from "@/lib/chain";
+import { coinBalance, donationReward, rewardState } from "@/lib/chain";
 import { listCorrections, REASONS } from "@/lib/corrections";
 import { getDb } from "@/lib/db";
 import { listDeferrals, listKnownDonors, MAX_DEFERRAL_DAYS } from "@/lib/deferrals";
@@ -83,8 +83,8 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/hospital">, "searchP
     listActivity(db, wallet),
   ]);
   const shown = bags.slice(0, SHOWN);
-  const rewarded = await Promise.all(
-    shown.map(({ chainId }) => (chainId ? isRewarded(chainId) : false)),
+  const rewards = await Promise.all(
+    shown.map(({ chainId }) => (chainId ? rewardState(chainId) : "none")),
   );
   const available = bags
     .filter((bag) => bag.status === "available")
@@ -160,7 +160,14 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/hospital">, "searchP
                     <Table headings={["Bag", "Group", "Donated", "Expires", "Lab result"]}>
                       {testing.map((bag) => (
                         <tr key={bag.id}>
-                          <td>{bagName(bag)}</td>
+                          <td>
+                            {bagName(bag)}
+                            {bag.disputed && (
+                              <p className="text-xs font-medium text-blood-700">
+                                The donor says this wasn’t them. Reject it unless you know whose blood it is.
+                              </p>
+                            )}
+                          </td>
                           <td>{bag.bloodGroup}</td>
                           <td className="whitespace-nowrap">{bag.donatedOn}</td>
                           <td className="whitespace-nowrap">{bag.expiresOn}</td>
@@ -297,7 +304,7 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/hospital">, "searchP
       </Section>
         <div id="record">
                 <Section title="Record a donation">
-          <ActionForm action={recordDonationAction} submitLabel="Record and send reward">
+          <ActionForm action={recordDonationAction} submitLabel="Record donation">
             {/* The key refills the fields when another donor is chosen. */}
             <div key={chosen?.id ?? "new"} className="contents">
               <Field label="Donor name" name="donorName" required maxLength={100} defaultValue={chosen?.name} />
@@ -335,7 +342,8 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/hospital">, "searchP
           </ActionForm>
           <p className="mt-4 text-sm text-stone-600">
             The ID number is not stored, only a protected code that recognises the same card again.
-            Always use the same kind of card. The donor receives {reward} THRA. Only wallet addresses and a random ID go on the
+            Always use the same kind of card. The donor receives {reward} THRA when
+            they confirm the donation on their own page. Only wallet addresses and a random ID go on the
             blockchain.
           </p>
         </Section>
@@ -490,6 +498,7 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/hospital">, "searchP
               <td className="whitespace-nowrap">{bag.expiresOn}</td>
               <td>
                 <Badge tone={STATUS[bag.status].tone}>{STATUS[bag.status].label}</Badge>
+                {bag.disputed && <p className="mt-1 text-xs font-medium text-blood-700">The donor says this wasn’t them</p>}
                 {bag.sentTo && <p className="mt-1 text-xs text-stone-600">to {bag.sentTo}</p>}
                 {bag.status === "available" && (
                   <ActionForm
@@ -503,10 +512,12 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/hospital">, "searchP
               </td>
               <td>{bag.patientId ? `${bag.patientId}${bag.patientGroup ? ` (${bag.patientGroup})` : ""}` : "–"}</td>
               <td>
-                {!bag.chainId ? (
+                {!bag.chainId || bag.disputed ? (
                   "–"
-                ) : rewarded[i] ? (
-                  <Badge tone="good">Sent</Badge>
+                ) : rewards[i] === "confirmed" ? (
+                  <Badge tone="good">Received</Badge>
+                ) : rewards[i] === "pending" ? (
+                  <Badge tone="wait">Donor must confirm</Badge>
                 ) : (
                   <ActionForm
                     action={sendRewardAction.bind(null, bag.id)}

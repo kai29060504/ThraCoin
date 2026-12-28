@@ -5,9 +5,16 @@ import { getReward, listBags, listHospitalStock, markBagUsed, recordDonation, re
 import { correctBloodGroup, listCorrections } from "./corrections.ts";
 import { openDb } from "./db.ts";
 import { deferDonor, liftDeferral, listDeferrals, listKnownDonors } from "./deferrals.ts";
-import { confirmedId, correctId, donorIdCode } from "./donor-id.ts";
+import {
+  confirmedId,
+  correctId,
+  donorIdCode,
+  findDonorById,
+  moveDonor,
+} from "./donor-id.ts";
 import {
   currentDeferral,
+  disputeDonation,
   findDonor,
   listOffers,
   listOwnDonations,
@@ -248,7 +255,7 @@ test("a donor learns that blood was used, but not where, when or for whom", asyn
   await markBagUsed(db, a, bag.id, use("SECRET-PATIENT"));
   const donor = (await findDonor(db, wallet(1)))!;
   const [own] = await listOwnDonations(db, donor.id);
-  assert.deepEqual(Object.keys(own).sort(), ["chainId", "donatedOn", "id", "used"]);
+  assert.deepEqual(Object.keys(own).sort(), ["chainId", "disputed", "donatedOn", "hospital", "id", "used"]);
   assert.equal(own.used, true);
 });
 
@@ -770,4 +777,58 @@ test("a blood group correction reaches the hospital that has the bag", async () 
   assert.equal((await listCorrections(db, a))[0].donor, "Test Donor");
   await recordTestResult(db, b, bag.id, true);
   assert.equal((await stockOf(b))?.["A+"], 1);
+});
+
+test("a disputed donation no longer counts for the donor, and its bag leaves the stock", async () => {
+  await donate(a);
+  await donate(a, { wallet: wallet(2), bagNumber: "BAG-2" });
+  const donor = (await findDonor(db, wallet(1)))!;
+  const other = (await findDonor(db, wallet(2)))!;
+  const bag = (await listBags(db, a)).find((found) => found.bagNumber === "BAG-1")!;
+  await rejects(disputeDonation(db, other.id, bag.id), /not in your list/);
+  assert.notEqual(await waitingUntil(db, donor), null);
+  await disputeDonation(db, donor.id, bag.id);
+  await rejects(disputeDonation(db, donor.id, bag.id), /not in your list/);
+
+  assert.equal(await waitingUntil(db, donor), null);
+  assert.equal((await stockOf(a))?.["O-"], 1);
+  const after = (await listBags(db, a)).find((found) => found.id === bag.id)!;
+  assert.deepEqual([after.status, after.disputed], ["testing", true]);
+  await rejects(getReward(db, a, bag.id), /no reward/);
+});
+
+test("disputing never revives a rejected bag or changes a used one", async () => {
+  await donate(a);
+  await donate(a, { wallet: wallet(2), bagNumber: "BAG-2" });
+  for (const bag of await listBags(db, a)) {
+    if (bag.bagNumber === "BAG-1") await recordTestResult(db, a, bag.id, false);
+    else await markBagUsed(db, a, bag.id, use("P-1"));
+  }
+  for (const bag of await listBags(db, a)) {
+    const donor = (await findDonor(db, wallet(bag.bagNumber === "BAG-1" ? 1 : 2)))!;
+    await disputeDonation(db, donor.id, bag.id);
+  }
+  assert.deepEqual((await listBags(db, a)).map((bag) => bag.status).sort(), ["rejected", "used"]);
+});
+
+test("a donor who lost their wallet keeps their records in the new one", async () => {
+  await donate(a, { idNumber: "777777" });
+  const donor = await findDonorById(db, "777777");
+  assert.deepEqual([donor.wallet, donor.name], [wallet(1), "Test Donor"]);
+  await rejects(findDonorById(db, "888888"), /No donor has this ID/);
+
+  // Wallets of a hospital, of the donor and of another real donor are refused.
+  await donate(a, { wallet: wallet(2), bagNumber: "BAG-2" });
+  for (const used of [100, 1, 2]) {
+    await rejects(moveDonor(db, donor.id, wallet(used)), /already in use/);
+  }
+  // An empty registration with the new wallet is replaced.
+  await offerDonation(db, await registered(3), a);
+  await db.query("insert into sessions values ('t', $1, now() + interval '1 hour')", [wallet(1)]);
+  await moveDonor(db, donor.id, wallet(3));
+  assert.equal(await findDonor(db, wallet(1)), null);
+  const moved = (await findDonor(db, wallet(3)))!;
+  assert.deepEqual([moved.id, moved.name], [donor.id, "Test Donor"]);
+  assert.notEqual(await waitingUntil(db, moved), null);
+  assert.deepEqual((await db.query("select 1 from sessions where wallet = $1", [wallet(1)])).rows, []);
 });
