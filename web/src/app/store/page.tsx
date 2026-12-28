@@ -110,7 +110,7 @@ async function Dashboard() {
               label="Donor’s shop code"
               name="shopCode"
               inputMode="numeric"
-              pattern="[0-9]{6}"
+              pattern="[0-9༠-༩]{6}"
               title="The 6 digits on the donor’s page"
               maxLength={6}
               required

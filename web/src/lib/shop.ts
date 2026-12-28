@@ -1,5 +1,5 @@
 import type { PGlite } from "@electric-sql/pglite";
-import { InputError, required, wholeNumber } from "./input.ts";
+import { InputError, plainDigits, required, wholeNumber } from "./input.ts";
 import { THRACOIN_ADDRESS } from "./thracoin.ts";
 
 export const CATEGORIES = ["Medicine", "Equipment", "Hygiene", "Other"] as const;
@@ -200,7 +200,7 @@ export async function startSale(
 ): Promise<number> {
   return db.transaction(async (tx) => {
     const donor = await tx.query<{ id: number }>("select id from donors where shop_code = $1", [
-      shopCode.trim(),
+      plainDigits(shopCode).trim(),
     ]);
     if (!donor.rows[0]) throw new InputError("No donor has this shop code.");
     const { rows } = await tx.query<{

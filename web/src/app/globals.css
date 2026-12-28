@@ -36,7 +36,13 @@ body {
   overflow-x: clip;
 }
 /* Dzongkha letters are stacked, so lines need more room than Latin ones. */
-:lang(dz) :is(h1, h2, h3, p, a, button, label, legend, summary, td, th) { line-height: 1.75; }
+:lang(dz) :is(h1, h2, h3, p, a, button, label, legend, summary, td, th, li, dt, dd, span) { line-height: 1.75; }
+/* Keeps the English of consent and health texts on its own line. */
+@layer base {
+  [lang="dz"] {
+    white-space: pre-line;
+  }
+}
 button, select, summary, [type="checkbox"], [type="radio"] { cursor: pointer; }
 button:disabled { cursor: default; }
 :focus-visible { outline: 3px solid var(--color-coin); outline-offset: 2px; }

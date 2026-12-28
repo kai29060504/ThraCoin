@@ -11,6 +11,7 @@ import {
   type ReactNode,
 } from "react";
 import { Logo, Spinner } from "@/components/icons";
+import { useTranslator } from "@/components/language";
 import { explorerLink } from "@/lib/thracoin";
 
 /** What the confirmation box shows. */
@@ -92,6 +93,7 @@ function Box({
   working?: string;
   onReply: (yes: boolean) => void;
 }) {
+  const t = useTranslator();
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const box = dialog.current;
@@ -114,7 +116,7 @@ function Box({
           <div className="flex items-center gap-3 bg-blood-950 px-6 py-5 text-white">
             <Logo className="size-9 shrink-0" />
             <div>
-              <p className="text-sm text-blood-200">Please confirm</p>
+              <p className="text-sm text-blood-200">{t("Please confirm")}</p>
               <h2 id="box-title" className="text-lg leading-tight font-semibold">{question.title}</h2>
             </div>
           </div>
@@ -136,7 +138,7 @@ function Box({
                 onClick={() => onReply(false)}
                 className="rounded-xl border border-stone-300 px-4 py-3 font-semibold hover:bg-stone-100"
               >
-                Reject
+                {t("Reject")}
               </button>
               <button
                 type="button"
@@ -144,7 +146,7 @@ function Box({
                 onClick={() => onReply(true)}
                 className="rounded-xl bg-blood-700 px-4 py-3 font-semibold text-white hover:bg-blood-800"
               >
-                {question.confirmLabel ?? "Confirm"}
+                {question.confirmLabel ?? t("Confirm")}
               </button>
             </div>
           </div>
@@ -154,7 +156,7 @@ function Box({
           <Logo className="size-16 animate-bounce" />
           <h2 id="box-title" className="text-lg font-semibold">{working}</h2>
           <p className="flex items-center gap-2 text-sm text-stone-600">
-            <Spinner /> Please keep this page open.
+            <Spinner /> {t("Please keep this page open.")}
           </p>
         </div>
       )}
@@ -163,6 +165,7 @@ function Box({
 }
 
 function Toast({ message, onClose }: { message: Message; onClose: () => void }) {
+  const t = useTranslator();
   const link = message.hash && explorerLink(message.hash);
   return (
     <div
@@ -178,11 +181,11 @@ function Toast({ message, onClose }: { message: Message; onClose: () => void }) 
         <p>{message.text}</p>
         {link && (
           <a href={link} target="_blank" rel="noreferrer" className="mt-1 inline-block font-medium underline">
-            See it on the blockchain
+            {t("See it on the blockchain")}
           </a>
         )}
       </div>
-      <button type="button" onClick={onClose} aria-label="Close message" className="px-1 text-lg leading-none">
+      <button type="button" onClick={onClose} aria-label={t("Close message")} className="px-1 text-lg leading-none">
         ×
       </button>
     </div>

@@ -134,7 +134,7 @@ export default async function Home() {
                 <Icon name={icon} />
               </span>
               <div className="sm:mt-5">
-                <h3 className="text-lg font-semibold">{i + 1}. {t(title)}</h3>
+                <h3 className="text-lg font-semibold">{t(String(i + 1))}. {t(title)}</h3>
                 <p className="mt-1 text-stone-700">{t(text)}</p>
               </div>
             </li>
@@ -150,8 +150,7 @@ export default async function Home() {
       <section id="roles" className="py-12">
         <h2 className={heading}>{t("One place for everyone who helps")}</h2>
         <p className="mt-3 max-w-2xl text-lg text-stone-700">
-          Donors register themselves. The ministry adds hospitals and medical stores, who then
-          connect their wallet to open their page.
+          {t("Donors register themselves. The ministry adds hospitals and medical stores, who then connect their wallet to open their page.")}
         </p>
         <ul className="mt-8 grid gap-4 lg:grid-cols-3">
           {ROLES.map(({ icon, name, points }) => (
@@ -172,7 +171,7 @@ export default async function Home() {
           ))}
         </ul>
         <p className="mt-6 text-stone-700">
-          Want to join as a hospital or store?{" "}
+          {t("Want to join as a hospital or store?")}{" "}
           <Link href="/contact" className="font-semibold text-blood-700 underline">{t("Contact the ministry")}</Link>
         </p>
       </section>
@@ -198,7 +197,7 @@ export default async function Home() {
         <div>
           <h2 className={heading}>{t("Questions")}</h2>
           <p className="mt-3 text-stone-700">
-            Something else?{" "}
+            {t("Something else?")}{" "}
             <Link href="/contact" className="font-semibold text-blood-700 underline">{t("Contact us")}</Link>
           </p>
         </div>
@@ -218,13 +217,10 @@ export default async function Home() {
       <section id="about" className="grid gap-x-10 gap-y-4 border-t border-stone-300 py-12 text-stone-700 lg:grid-cols-3">
         <h2 className={`${heading} text-stone-900`}>{t("About us")}</h2>
         <p>
-          Families often struggle to find blood when they need it most. ThraCoin is a hackathon
-          project that lets hospitals keep track of their blood, helps donors come forward, and
-          gives the ministry a clear view of where stock is running low.
+          {t("Families often struggle to find blood when they need it most. ThraCoin is a hackathon project that lets hospitals keep track of their blood, helps donors come forward, and gives the ministry a clear view of where stock is running low.")}
         </p>
         <p>
-          Coin rewards are recorded on a blockchain so that they can be checked. Only wallet
-          addresses, amounts and random numbers go there.
+          {t("Coin rewards are recorded on a blockchain so that they can be checked. Only wallet addresses, amounts and random numbers go there.")}
         </p>
       </section>
 
@@ -251,7 +247,7 @@ async function Totals() {
       ].map(([label, value]) => (
         <div key={label} className="flex flex-col-reverse justify-end border-stone-200 px-2 not-first:border-l">
           <dt className="text-sm text-stone-600">{t(String(label))}</dt>
-          <dd className="text-3xl font-semibold tabular-nums sm:text-4xl">{value}</dd>
+          <dd className="text-3xl font-semibold tabular-nums sm:text-4xl">{t(String(value))}</dd>
         </div>
       ))}
     </dl>

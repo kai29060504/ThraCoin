@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
+import { useTranslator } from "@/components/language";
 import { PageButtons, usePages } from "@/components/pages";
 
 const SIZE = 9;
@@ -17,6 +18,7 @@ export type FilterItem = {
 
 /** Cards that can be searched and filtered by type. */
 export function FilterGrid({ items, switchLabel }: { items: FilterItem[]; switchLabel: string }) {
+  const t = useTranslator();
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("All");
   const [only, setOnly] = useState(false);
@@ -42,8 +44,8 @@ export function FilterGrid({ items, switchLabel }: { items: FilterItem[]; switch
             setSearch(event.target.value);
             reset();
           }}
-          placeholder="Search items"
-          aria-label="Search items"
+          placeholder={t("Search items")}
+          aria-label={t("Search items")}
           className="w-full rounded-xl border border-stone-300 px-4 py-2.5 text-base sm:w-60 sm:text-sm"
         />
         <div className="flex flex-wrap gap-2">
@@ -58,7 +60,7 @@ export function FilterGrid({ items, switchLabel }: { items: FilterItem[]; switch
               }}
               className="rounded-full bg-stone-100 px-4 py-2 font-medium transition hover:bg-stone-200 aria-pressed:bg-blood-950 aria-pressed:text-white"
             >
-              {name}
+              {t(name)}
             </button>
           ))}
         </div>
@@ -72,10 +74,10 @@ export function FilterGrid({ items, switchLabel }: { items: FilterItem[]; switch
             }}
             className="size-4 accent-blood-700"
           />
-          {switchLabel}
+          {t(switchLabel)}
         </label>
       </div>
-      {shown.length === 0 && <p className="py-8 text-center text-stone-600">Nothing matches.</p>}
+      {shown.length === 0 && <p className="py-8 text-center text-stone-600">{t("Nothing matches.")}</p>}
       <ul className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
         {/* Hidden rather than removed, so half-filled forms are kept. */}
         {items.map((item) => (

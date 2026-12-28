@@ -1,7 +1,7 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { BLOOD_GROUPS, type BloodGroup } from "./blood-groups.ts";
 import { hasWaitedLongEnough, nextDonationDate, type Sex } from "./eligibility.ts";
-import { emailAddress, InputError, required } from "./input.ts";
+import { emailAddress, InputError, plainDigits, required } from "./input.ts";
 
 export type Donor = {
   id: number;
@@ -54,7 +54,7 @@ export async function findDonor(db: PGlite, wallet: string): Promise<Donor | nul
 
 function parseContact(input: { city: string; phone: string; email: string }) {
   const city = required(input.city, "City");
-  const phone = required(input.phone, "Phone number", 20);
+  const phone = required(plainDigits(input.phone), "Phone number", 20);
   if (!/^\+?[\d\s()-]{7,20}$/.test(phone)) throw new InputError("Enter a valid phone number.");
   return { city, phone, email: input.email.trim() ? emailAddress(input.email) : null };
 }

@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { Children, useRef, useState, useTransition, type ReactNode } from "react";
+import { useTranslator } from "@/components/language";
 import { pageNumbers } from "@/lib/page-numbers";
 
 const step =
@@ -21,20 +22,21 @@ export function PageButtons({
   onPage: (page: number) => void;
   busy?: boolean;
 }) {
+  const t = useTranslator();
   const last = Math.ceil(total / size);
   if (last <= 1) return null;
   return (
     <nav
-      aria-label="Pages"
+      aria-label={t("Pages")}
       aria-busy={busy}
       className={`mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-stone-200 pt-4 text-sm ${busy ? "opacity-60" : ""}`}
     >
       <p role="status" className="text-stone-600 tabular-nums">
-        {(page - 1) * size + 1}–{Math.min(page * size, total)} of {total}
+        {t(`${(page - 1) * size + 1}–${Math.min(page * size, total)} of ${total}`)}
       </p>
       <div className="flex flex-wrap items-center gap-1">
         <button type="button" disabled={page === 1} onClick={() => onPage(page - 1)} className={step}>
-          Previous
+          {t("Previous")}
         </button>
         {pageNumbers(page, last).map((number, i) =>
           number === null ? (
@@ -43,17 +45,17 @@ export function PageButtons({
             <button
               key={number}
               type="button"
-              aria-label={`Page ${number}`}
+              aria-label={t(`Page ${number}`)}
               aria-current={number === page ? "page" : undefined}
               onClick={() => onPage(number)}
               className="min-w-9 rounded-lg px-2 py-2 font-medium tabular-nums transition hover:bg-stone-100 aria-[current]:bg-blood-950 aria-[current]:text-white"
             >
-              {number}
+              {t(String(number))}
             </button>
           ),
         )}
         <button type="button" disabled={page === last} onClick={() => onPage(page + 1)} className={step}>
-          Next
+          {t("Next")}
         </button>
       </div>
     </nav>
@@ -87,6 +89,7 @@ function showTop(element: HTMLElement | null) {
 }
 
 function Rows({ headings, footer, children }: { headings: string[]; footer?: ReactNode; children: ReactNode }) {
+  const t = useTranslator();
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-left text-sm [&_td]:py-3 [&_td]:pr-4 [&_th]:py-3 [&_th]:pr-4">
@@ -94,7 +97,7 @@ function Rows({ headings, footer, children }: { headings: string[]; footer?: Rea
           <tr>
             {headings.map((heading, i) => (
               <th key={i} scope="col" className="font-medium whitespace-nowrap">
-                {heading || <span className="sr-only">Actions</span>}
+                {heading ? t(heading) : <span className="sr-only">{t("Actions")}</span>}
               </th>
             ))}
           </tr>

@@ -5,20 +5,22 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { checkOrderAction, sendConfirmedAction, type Result } from "@/app/actions";
 import { useFeedback } from "@/components/feedback";
 import { Spinner } from "@/components/icons";
+import { useTranslator } from "@/components/language";
 import { buttonStyle } from "@/components/ui";
+import type { Translate } from "@/lib/language";
 import { describe, NETWORK_NAME, shortAddress, type Tx } from "@/lib/thracoin";
 import { signAction, WalletError } from "@/lib/wallet";
 
-function question(tx: Tx) {
+function question(tx: Tx, t: Translate) {
   const { title, detail } = describe(tx.method, tx.args);
-  const rows: [string, string][] = [["Details", detail]];
-  if (tx.about) rows.push(["For", tx.about]);
+  const rows: [string, string][] = [[t("Details"), t(detail)]];
+  if (tx.about) rows.push([t("For"), tx.about]);
   rows.push(
-    ["Your wallet", shortAddress(tx.from)],
-    ["Saved on", NETWORK_NAME],
-    ["Network fee", "Free for you"],
+    [t("Your wallet"), shortAddress(tx.from)],
+    [t("Saved on"), NETWORK_NAME],
+    [t("Network fee"), t("Free for you")],
   );
-  return { title, rows };
+  return { title: t(title), rows };
 }
 
 /**
@@ -42,6 +44,7 @@ export function ActionForm({
   children?: ReactNode;
 }) {
   const router = useRouter();
+  const t = useTranslator();
   const { ask, progress, toast } = useFeedback();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -54,8 +57,8 @@ export function ActionForm({
 
       let problem: string | undefined;
       let hash: string | undefined;
-      if (confirmText || (await ask(question(tx)))) {
-        progress(`Saving on ${NETWORK_NAME}…`);
+      if (confirmText || (await ask(question(tx, t)))) {
+        progress(t(`Saving on ${NETWORK_NAME}…`));
         try {
           const sent = await sendConfirmedAction(await signAction(tx));
           problem = sent.error;
@@ -85,16 +88,16 @@ export function ActionForm({
     const form = event.currentTarget;
     const data = new FormData(form);
     setError(undefined);
-    if (confirmText && !(await ask({ title: submitLabel, text: confirmText }))) return;
+    if (confirmText && !(await ask({ title: t(submitLabel), text: t(confirmText) }))) return;
     setBusy(true);
     const next = await perform(data);
     setBusy(false);
     if (next.error && next.message) {
       // Part of it is stored already, so the form must not be sent again.
-      toast({ text: `${next.message} Blockchain step not done: ${next.error}`, warning: true });
+      toast({ text: `${t(next.message)} ${t("Blockchain step not done:")} ${t(next.error)}`, warning: true });
     } else {
       setError(next.error);
-      if (next.message) toast({ text: next.message, hash: next.hash });
+      if (next.message) toast({ text: t(next.message), hash: next.hash });
     }
     if (!next.error || next.message) form.reset();
     if (next.goTo) router.push(next.goTo);
@@ -115,9 +118,9 @@ export function ActionForm({
           }
         >
           {busy && <Spinner />}
-          {submitLabel}
+          {t(submitLabel)}
         </button>
-        {error && <p role="alert" className="text-sm font-medium text-blood-700">{error}</p>}
+        {error && <p role="alert" className="text-sm font-medium text-blood-700">{t(error)}</p>}
       </div>
     </form>
   );

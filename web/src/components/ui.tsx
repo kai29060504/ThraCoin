@@ -1,13 +1,14 @@
 import type { ComponentProps, ReactNode } from "react";
 import { Icon, type IconName } from "@/components/icons";
+import { T } from "@/components/language";
+import { control } from "@/components/control";
 import { NumberInput } from "@/components/number-input";
 import { TabLink } from "@/components/tabs";
 import { BLOOD_GROUPS, type BloodGroup } from "@/lib/blood-groups";
 
 export { PagedList, ServerTable, Table } from "@/components/pages";
+export { Select } from "@/components/select";
 
-const control =
-  "mt-1.5 block w-full rounded-xl border border-stone-300 bg-white px-3 py-2.5 text-base transition hover:border-stone-400 sm:text-sm";
 
 const card = "min-w-0 animate-rise rounded-2xl bg-white shadow-sm ring-1 ring-stone-900/5";
 
@@ -18,7 +19,7 @@ export function Section({
   fold = false,
   children,
 }: {
-  title: string;
+  title: ReactNode;
   detail?: ReactNode;
   fold?: boolean;
   children: ReactNode;
@@ -65,24 +66,6 @@ export function Field({ label, ...props }: { label: string } & ComponentProps<"i
   );
 }
 
-export function Select({
-  label,
-  children,
-  ...props
-}: { label: string } & ComponentProps<"select">) {
-  return (
-    <label className="block text-sm font-medium">
-      {label}
-      <select className={control} defaultValue={props.value === undefined ? "" : undefined} {...props}>
-        <option value="" disabled>
-          Choose…
-        </option>
-        {children}
-      </select>
-    </label>
-  );
-}
-
 /** The eight blood groups as buttons. */
 export function BloodGroupField({
   label,
@@ -119,7 +102,7 @@ export function BloodGroupField({
 export function Loading() {
   return (
     <div className="grid gap-6">
-      <p className="sr-only">Loading…</p>
+      <p className="sr-only"><T>Loading…</T></p>
       {["h-24", "h-40", "h-64"].map((height) => (
         <div key={height} className={`${height} animate-pulse rounded-2xl bg-stone-200/70`} />
       ))}

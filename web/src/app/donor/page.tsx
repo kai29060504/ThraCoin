@@ -43,7 +43,10 @@ import { listOrders, listShopItems, stockLabel, syncRefunds } from "@/lib/shop";
 import { requireRole } from "@/lib/viewer";
 import { freeVisits } from "@/lib/visits";
 
-export const metadata: Metadata = { title: "Donor | ThraCoin" };
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslator();
+  return { title: `${t("My page")} | ThraCoin` };
+}
 
 export default function DonorPage() {
   return (
@@ -82,7 +85,11 @@ async function Dashboard() {
     : 0;
   const deferred =
     deferral &&
-    `${deferral.hospital} recorded that you can’t donate${deferral.until ? ` until ${deferral.until}` : ""}. Please contact them if you have questions.`;
+    t(
+      deferral.until
+        ? `${deferral.hospital} recorded that you can’t donate until ${deferral.until}. Please contact them if you have questions.`
+        : `${deferral.hospital} recorded that you can’t donate. Please contact them if you have questions.`,
+    );
   const rewards = await Promise.all(
     donations.map(({ chainId, disputed }) => (chainId && !disputed ? rewardState(chainId) : "none")),
   );
@@ -92,7 +99,7 @@ async function Dashboard() {
   return (
     <>
       <AutoRefresh />
-      <PageTitle title={`Hello, ${donor.name}`} detail={`Blood group ${donor.bloodGroup}`} />
+      <PageTitle title={t(`Hello, ${donor.name}`)} detail={t(`Blood group ${donor.bloodGroup}`)} />
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-5">
         <section className="relative animate-rise overflow-hidden rounded-2xl bg-blood-700 p-6 text-white shadow-lg sm:p-8 lg:col-span-3">
@@ -108,7 +115,7 @@ async function Dashboard() {
             </p>
             <p className="mt-8 text-sm text-blood-100">{t("Your shop code")}</p>
             <p className="mt-1 flex items-center gap-4">
-              <strong className="text-2xl tracking-widest tabular-nums">{donor.shopCode}</strong>
+              <strong className="text-2xl tracking-widest tabular-nums">{t(donor.shopCode)}</strong>
               <CopyButton text={donor.shopCode} label="Copy your shop code" />
             </p>
             <p className="mt-2 max-w-64 text-sm text-blood-100">{t("Show it at a store to pay with your coins.")}</p>
@@ -132,21 +139,23 @@ async function Dashboard() {
           </svg>
           <div>
             <h2 className="text-xl font-semibold">
-              {deferral
-                ? "You can’t donate now"
-                : daysLeft
-                  ? `${daysLeft} ${daysLeft === 1 ? "day" : "days"} to go`
-                  : "You can donate now"}
+              {t(
+                deferral
+                  ? "You can’t donate now"
+                  : daysLeft
+                    ? daysLeft === 1 ? "1 day to go" : `${daysLeft} days to go`
+                    : "You can donate now",
+              )}
             </h2>
             <p className="mt-1 text-sm text-stone-600">
               {deferred
                 ? deferred
                 : waiting
-                ? `Your body is making new blood. You can offer again from ${waiting}.`
-                : "Choose a hospital below to offer your blood."}
+                ? t(`Your body is making new blood. You can offer again from ${waiting}.`)
+                : t("Choose a hospital below to offer your blood.")}
             </p>
             <p className="mt-3 text-sm font-medium">
-              {given} {given === 1 ? "donation" : "donations"} so far
+              {t(given === 1 ? "1 donation so far" : `${given} donations so far`)}
             </p>
           </div>
         </section>
@@ -155,8 +164,8 @@ async function Dashboard() {
       {unconfirmed.map(({ id, hospital, donatedOn }) => (
         <section key={id} className="flex animate-rise flex-wrap items-center gap-5 rounded-2xl bg-coin p-6 text-blood-950">
           <div className="min-w-56 grow">
-            <h2 className="text-lg font-semibold">Did you donate blood at {hospital}?</h2>
-            <p>Recorded on {donatedOn}. Confirm it to get your ThraCoin.</p>
+            <h2 className="text-lg font-semibold">{t(`Did you donate blood at ${hospital}?`)}</h2>
+            <p>{t(`Recorded on ${donatedOn}. Confirm it to get your ThraCoin.`)}</p>
           </div>
           <div className="flex flex-wrap items-start gap-2">
             <ActionForm action={confirmDonationAction.bind(null, id)} submitLabel="Yes, I donated" className="" />
@@ -172,12 +181,12 @@ async function Dashboard() {
       ))}
 
       {alerts.length > 0 && (
-        <Section title="Hospitals that need your help">
+        <Section title={t("Hospitals that need your help")}>
           <ul className="grid gap-5">
             {alerts.map(({ id, hospital, city, urgency, message }) => (
               <li key={id} className="rounded-2xl bg-blood-50 p-5">
-                <p className="font-medium">{hospital ? `${hospital}, ${city}` : "Ministry of Health"} · {URGENCY[urgency]}</p>
-                <p className="my-2 break-words whitespace-pre-wrap">{message}</p>
+                <p className="font-medium">{hospital ? `${hospital}, ${city}` : t("Ministry of Health")} · {t(URGENCY[urgency])}</p>
+                <p className="my-2 break-words whitespace-pre-wrap">{t(message)}</p>
                 <ActionForm
                   action={answerAlertAction.bind(null, id)}
                   submitLabel="I can help"
@@ -193,8 +202,7 @@ async function Dashboard() {
             ))}
           </ul>
           <p className="mt-4 text-sm text-stone-600">
-            “I can help” shares your name, blood group, city and phone number with that hospital only. It
-            replaces any earlier offer.
+            {t("“I can help” shares your name, blood group, city and phone number with that hospital only. It replaces any earlier offer.")}
           </p>
         </Section>
       )}
@@ -202,10 +210,10 @@ async function Dashboard() {
       {unpaid.map((order) => (
         <section key={order.id} className="flex animate-rise flex-wrap items-center gap-5 rounded-2xl bg-coin p-6 text-blood-950">
           <div className="min-w-56 grow">
-            <h2 className="text-lg font-semibold">{order.store} asks you to pay</h2>
-            <p>{order.quantity} × {order.item}</p>
+            <h2 className="text-lg font-semibold">{t(`${order.store} asks you to pay`)}</h2>
+            <p>{t(String(order.quantity))} × {order.item}</p>
           </div>
-          <p className="text-3xl font-semibold">{order.total} THRA</p>
+          <p className="text-3xl font-semibold">{t(`${order.total} THRA`)}</p>
           <div className="flex items-start gap-2">
             <ActionForm action={payOrderAction.bind(null, order.id)} submitLabel={t("Pay now")} className="" />
             <ActionForm action={cancelOrderAction.bind(null, order.id)} submitLabel={t("Cancel")} className="" quiet />
@@ -221,14 +229,18 @@ async function Dashboard() {
             content: (
       <Section
         title={t("What you can get with ThraCoin")}
-        detail={`To get an item, visit the store that has it. Some medicines need a prescription, which the store must check. ${
-          refunds
-            ? "If a store can’t give you an item you paid for, it can refund your coins."
-            : "Payments in ThraCoin can’t be refunded in the app."
-        }`}
+        detail={[
+          t("To get an item, visit the store that has it."),
+          t(
+            refunds
+              ? "If a store can’t give you an item you paid for, it can refund your coins."
+              : "Payments in ThraCoin can’t be refunded in the app.",
+          ),
+          t("Some medicines need a prescription, which the store must check."),
+        ].join("\n")}
       >
         {items.length === 0 ? (
-          <Empty>No store has added items yet.</Empty>
+          <Empty>{t("No store has added items yet.")}</Empty>
         ) : (
           <FilterGrid
             switchLabel="Only what I can afford"
@@ -243,14 +255,14 @@ async function Dashboard() {
                 <div className="flex grow flex-col gap-1 p-4 text-sm">
                   <h3 className="text-base font-semibold">{item.name}</h3>
                   <p className="text-stone-600">
-                    {item.category} · {item.store}, {item.city}
+                    {t(item.category)} · {item.store}, {item.city}
                   </p>
-                  <p className="mt-1 text-lg font-semibold">{item.price} THRA</p>
+                  <p className="mt-1 text-lg font-semibold">{t(`${item.price} THRA`)}</p>
                   <p className={item.stock === 0 ? "font-medium text-blood-700" : ""}>
-                    {stockLabel(item.stock)}
+                    {t(stockLabel(item.stock))}
                   </p>
                   {item.price > balance && (
-                    <p className="text-stone-600">You need {item.price - balance} more THRA</p>
+                    <p className="text-stone-600">{t(`You need ${item.price - balance} more THRA`)}</p>
                   )}
                 </div>
                 </>
@@ -270,11 +282,11 @@ async function Dashboard() {
           {offer && (
             <div className="mb-6">
               <p>
-                You offered to donate at <strong>{offer.hospital}</strong>. Its staff can see your phone number.
+                {t(`You offered to donate at ${offer.hospital}. Its staff can see your phone number.`)}
               </p>
               {offer.visitAt && (
                 <div className="mt-4 flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-blood-50 p-5">
-                  <p className="text-lg font-semibold">Your visit: {offer.visitAt}</p>
+                  <p className="text-lg font-semibold">{t(`Your visit: ${offer.visitAt}`)}</p>
                   <ActionForm action={cancelVisitAction} submitLabel={t("Cancel visit")} className="" quiet />
                 </div>
               )}
@@ -293,7 +305,7 @@ async function Dashboard() {
                 </details>
               ) : (
                 !waiting && !deferral && !offer.visitAt && (
-                  <p className="mt-2 text-stone-600">There are no times to book online. The staff will call you.</p>
+                  <p className="mt-2 text-stone-600">{t("There are no times to book online. The staff will call you.")}</p>
                 )
               )}
             </div>
@@ -301,7 +313,7 @@ async function Dashboard() {
           {deferred ? (
             <p>{deferred}</p>
           ) : waiting ? (
-            <p>Thank you for donating. You can offer again from {waiting}.</p>
+            <p>{t(`Thank you for donating. You can offer again from ${waiting}.`)}</p>
           ) : (
             <ActionForm
               action={offerDonationAction}
@@ -315,19 +327,21 @@ async function Dashboard() {
         </Section>
       <Section title={t("Your donations")}>
         {donations.length === 0 ? (
-          <Empty>None yet. Your first donation will appear here.</Empty>
+          <Empty>{t("None yet. Your first donation will appear here.")}</Empty>
         ) : (
           <Table headings={["Date", "Hospital", "Your blood", "ThraCoin"]}>
             {donations.map(({ id, hospital, donatedOn, used, disputed }, i) => (
               <tr key={id}>
-                <td>{donatedOn}</td>
+                <td>{t(donatedOn)}</td>
                 <td>{hospital}</td>
                 <td>
-                  {disputed
-                    ? "You said this wasn’t you"
-                    : used
-                      ? "Used to help someone"
-                      : "Received by the hospital"}
+                  {t(
+                    disputed
+                      ? "You said this wasn’t you"
+                      : used
+                        ? "Used to help someone"
+                        : "Received by the hospital",
+                  )}
                 </td>
                 <td>
                   {disputed ? (
@@ -335,10 +349,10 @@ async function Dashboard() {
                   ) : rewards[i] === "confirmed" ? (
                     <Badge tone="good">{t("Received")}</Badge>
                   ) : rewards[i] === "pending" ? (
-                    <Badge tone="wait">Confirm it above</Badge>
+                    <Badge tone="wait">{t("Confirm it above")}</Badge>
                   ) : (
                     <>
-                      <Badge tone="wait">Not sent yet</Badge>
+                      <Badge tone="wait">{t("Not sent yet")}</Badge>
                       <ActionForm
                         action={disputeDonationAction.bind(null, id)}
                         submitLabel="This wasn’t me"
@@ -363,16 +377,16 @@ async function Dashboard() {
             content: (
               <Section title={t("Your purchases")}>
                 {orders.length === 0 ? (
-                  <Empty>None yet. Visit a store and show your shop code.</Empty>
+                  <Empty>{t("None yet. Visit a store and show your shop code.")}</Empty>
                 ) : (
-                  <Table headings={["Order", "Item", "Store", "Total", "Date", "Status"].map(t)}>
+                  <Table headings={["Order", "Item", "Store", "Total", "Date", "Status"]}>
                     {orders.map((order) => (
                       <tr key={order.id}>
-                        <td>#{order.id}</td>
-                        <td>{order.quantity} × {order.item}</td>
+                        <td>{t(`#${order.id}`)}</td>
+                        <td>{t(String(order.quantity))} × {order.item}</td>
                         <td>{order.store}</td>
-                        <td className="whitespace-nowrap">{order.total} THRA</td>
-                        <td className="whitespace-nowrap">{order.orderedOn}</td>
+                        <td className="whitespace-nowrap">{t(`${order.total} THRA`)}</td>
+                        <td className="whitespace-nowrap">{t(order.orderedOn)}</td>
                         <td>
                           {order.status === "collected" && <Badge tone="plain">{t("Received")}</Badge>}
                           {order.status === "refunded" && <Badge tone="plain">{t("Refunded")}</Badge>}
@@ -399,10 +413,10 @@ async function Dashboard() {
                   >
                     <Field label={t("Phone number")} name="phone" type="tel" required maxLength={20} defaultValue={donor.phone ?? ""} />
                     <Field label={t("City")} name="city" required maxLength={100} defaultValue={donor.city ?? ""} />
-                    <Field label="Email for blood alerts (optional)" name="email" type="email" maxLength={200} defaultValue={donor.email ?? ""} />
+                    <Field label={t("Email for blood alerts (optional)")} name="email" type="email" maxLength={200} defaultValue={donor.email ?? ""} />
                     {donations.length === 0 && (
                       <BloodGroupField
-                        label="Blood group (the hospital will confirm it)"
+                        label={t("Blood group (the hospital will confirm it)")}
                         defaultValue={donor.bloodGroup}
                       />
                     )}
@@ -411,19 +425,17 @@ async function Dashboard() {
                 <div className="mt-4 grid gap-2 text-sm text-stone-600">
                   {donations.length > 0 && (
                     <p>
-                      Your blood group is {donor.bloodGroup}. A hospital tested it when you donated,
-                      so it can’t be changed here.
+                      {t(`Your blood group is ${donor.bloodGroup}. A hospital tested it when you donated, so it can’t be changed here.`)}
                     </p>
                   )}
                   <p>
-                    We email you only when your blood is needed and you can donate, through an email
-                    service. Hospitals never see your address. To stop the emails, clear it and save.
+                    {t("We email you only when your blood is needed and you can donate, through an email service. Hospitals never see your address. To stop the emails, clear it and save.")}
                   </p>
                 </div>
               </Section>
             ),
           },
-          { id: "activity", label: "Blockchain", content: <ActivityList activity={activity} /> },
+          { id: "activity", label: t("Blockchain"), content: <ActivityList activity={activity} /> },
         ]}
       />
     </>

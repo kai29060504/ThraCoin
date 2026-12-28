@@ -166,11 +166,14 @@ restart the website. Keep it safe, because it holds your keys.
 
 ## Dzongkha
 
-The button **རྫོང་ཁ** at the top changes the public pages and the donor page to Dzongkha. All its words
-are in one file, `web/src/lib/dz.ts`, with the English beside them.
+The button **རྫོང་ཁ** at the top changes everything on the public pages and the donor page to Dzongkha,
+also buttons, messages and errors. Names, cities, items and messages that people typed stay as they
+wrote them. Numbers show as ༠ to ༩. Hospital, store and ministry pages are only in English.
 
-**A fluent speaker has not checked them yet.** Until then, the website says so, and consent, health and
-emergency texts stay in English. Hospital, store and ministry pages are only in English.
+All the words are in one file, `web/src/lib/dz.ts`, with the English beside them. **A fluent speaker has
+not checked them yet.** Until then, the website says so, and consent, health and emergency texts show
+the English below the Dzongkha. If you add or change a text on these pages, change it in that file too:
+a text that is not there shows in English.
 
 ## More
 

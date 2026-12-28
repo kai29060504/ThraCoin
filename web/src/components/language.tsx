@@ -1,14 +1,24 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { createContext, useContext, type ReactNode } from "react";
-import { LANGUAGE_COOKIE, translator, type Language } from "@/lib/language";
+import { isStaffPage, LANGUAGE_COOKIE, translator, type Language } from "@/lib/language";
 
 const Context = createContext<Language>("en");
 export const useTranslator = () => translator(useContext(Context));
 
 export function LanguageProvider({ language, children }: { language: Language; children: ReactNode }) {
-  return <Context value={language}>{children}</Context>;
+  const shown = isStaffPage(usePathname()) ? "en" : language;
+  return (
+    <Context value={shown}>
+      <div lang={shown} className="contents">{children}</div>
+    </Context>
+  );
+}
+
+/** A text in the chosen language, for places that do not know the page. */
+export function T({ children }: { children: string }) {
+  return useTranslator()(children);
 }
 
 const NAMES: Record<Language, string> = { en: "English", dz: "རྫོང་ཁ" };

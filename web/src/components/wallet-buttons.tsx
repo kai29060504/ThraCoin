@@ -33,7 +33,7 @@ export function ConnectWallet() {
     } catch (problem) {
       error = problem instanceof WalletError ? problem.message : "Could not connect. Try again.";
     }
-    if (error) toast({ text: error, warning: true });
+    if (error) toast({ text: t(error), warning: true });
     setBusy(false);
   }
 

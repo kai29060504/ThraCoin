@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslator } from "@/components/language";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
@@ -17,6 +18,7 @@ export function AutoRefresh({ seconds = 12 }: { seconds?: number }) {
 
 /** A number that counts to its new value when it changes. */
 export function Counter({ value, unit = "" }: { value: number; unit?: string }) {
+  const t = useTranslator();
   const [shown, setShown] = useState(value);
   const current = useRef(value);
   useEffect(() => {
@@ -31,15 +33,16 @@ export function Counter({ value, unit = "" }: { value: number; unit?: string }) 
     });
     return () => cancelAnimationFrame(frame);
   }, [value]);
-  return `${shown}${unit}`;
+  return t(`${shown}${unit}`);
 }
 
 export function CopyButton({ text, label }: { text: string; label: string }) {
+  const t = useTranslator();
   const [copied, setCopied] = useState(false);
   return (
     <button
       type="button"
-      aria-label={label}
+      aria-label={t(label)}
       onClick={async () => {
         await navigator.clipboard.writeText(text);
         setCopied(true);
@@ -47,7 +50,7 @@ export function CopyButton({ text, label }: { text: string; label: string }) {
       }}
       className="rounded-lg bg-white/15 px-3 py-1.5 text-sm font-medium transition hover:bg-white/25"
     >
-      {copied ? "Copied" : "Copy"}
+      {t(copied ? "Copied" : "Copy")}
     </button>
   );
 }

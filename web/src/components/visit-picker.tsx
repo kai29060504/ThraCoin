@@ -5,6 +5,8 @@ import { useTranslator } from "@/components/language";
 import { Select } from "@/components/ui";
 import type { VisitDay } from "@/lib/visits";
 
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
 /** The times depend on the chosen day. */
 export function VisitPicker({ visits }: { visits: VisitDay[] }) {
   const t = useTranslator();
@@ -16,17 +18,12 @@ export function VisitPicker({ visits }: { visits: VisitDay[] }) {
       <Select label={t("Day")} name="day" required value={day?.day ?? ""} onChange={(event) => setChosen(event.target.value)}>
         {visits.map((visit) => (
           <option key={visit.day} value={visit.day}>
-            {new Date(`${visit.day}T00:00Z`).toLocaleDateString("en-GB", {
-              weekday: "long",
-              day: "numeric",
-              month: "long",
-              timeZone: "UTC",
-            })}
+            {t(WEEKDAYS[new Date(visit.day).getUTCDay()])}, {t(visit.day)}
           </option>
         ))}
       </Select>
       <Select key={day?.day} label={t("Time")} name="time" required disabled={!day}>
-        {day?.times.map((time) => <option key={time} value={time}>{time}</option>)}
+        {day?.times.map((time) => <option key={time} value={time}>{t(time)}</option>)}
       </Select>
     </>
   );

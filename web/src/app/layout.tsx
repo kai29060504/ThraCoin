@@ -4,10 +4,10 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { FeedbackProvider } from "@/components/feedback";
 import { Logo } from "@/components/icons";
-import { LanguageProvider, LanguageSwitch } from "@/components/language";
+import { LanguageProvider, LanguageSwitch, T } from "@/components/language";
 import { PublicOnly, SiteMenu } from "@/components/site-menu";
 import { ConnectWallet, SignOut } from "@/components/wallet-buttons";
-import { getLanguage, getTranslator } from "@/lib/server-language";
+import { getLanguage } from "@/lib/server-language";
 import { translator, type Translate } from "@/lib/language";
 import { shortAddress } from "@/lib/thracoin";
 import { signedInWallet } from "@/lib/viewer";
@@ -36,13 +36,12 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
         <LanguageProvider language={language}>
         <FeedbackProvider>
           <p className="bg-blood-950 px-4 py-1.5 text-center text-xs text-white">
-            Demo for testing. Please do not enter real personal details.
+            <T>Demo for testing. Please do not enter real personal details.</T>
           </p>
           {language === "dz" && (
             <PublicOnly donor>
-              <p lang="en" className="bg-amber-100 px-4 py-1.5 text-center text-xs text-amber-900">
-                The Dzongkha text has not been checked by a fluent speaker yet. Consent and health
-                information stays in English until it is.
+              <p className="bg-amber-100 px-4 py-1.5 text-center text-xs text-amber-900">
+                <T>The Dzongkha text has not been checked by a fluent speaker yet. Consent and health information also shows the English text, which is the one that counts.</T>
               </p>
             </PublicOnly>
           )}
@@ -75,7 +74,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
                     <Logo className="size-7" /> ThraCoin
                   </p>
                   <p className="mt-3 max-w-sm">
-                    Connects blood donors and hospitals, and thanks every donor for giving.
+                    {t("Connects blood donors and hospitals, and thanks every donor for giving.")}
                   </p>
                 </div>
                 <FooterLinks
@@ -92,7 +91,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
             </PublicOnly>
             <div className="mx-auto max-w-6xl px-4">
               <p className="border-t border-white/15 py-5">
-                Not for emergencies. If someone needs blood urgently, call a hospital.
+                <T>Not for emergencies. If someone needs blood urgently, call a hospital.</T>
               </p>
             </div>
           </footer>
@@ -121,7 +120,6 @@ function FooterLinks({ title, links, t }: { title: string; links: [string, strin
 async function Account() {
   const wallet = await signedInWallet();
   if (!wallet) return <ConnectWallet />;
-  const t = await getTranslator();
   return (
     <div className="flex items-center gap-1 sm:gap-3">
       <span className="hidden items-center gap-2 rounded-full bg-stone-100 px-3 py-1.5 tabular-nums sm:flex">
@@ -129,7 +127,7 @@ async function Account() {
         {shortAddress(wallet)}
       </span>
       <Link href="/dashboard" className="rounded-lg px-2 py-1 font-semibold text-blood-700 hover:bg-blood-50">
-        {t("My page")}
+        <T>My page</T>
       </Link>
       <SignOut />
     </div>

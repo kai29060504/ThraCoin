@@ -4,13 +4,16 @@ import { ActionForm } from "@/components/action-form";
 import { Field, PageTitle, Section, TextArea } from "@/components/ui";
 import { getTranslator } from "@/lib/server-language";
 
-export const metadata: Metadata = { title: "Contact us | ThraCoin" };
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslator();
+  return { title: `${t("Contact us")} | ThraCoin` };
+}
 
 export default async function ContactPage() {
   const t = await getTranslator();
   return (
     <>
-      <PageTitle title={t("Contact us")} detail="Your message goes to the ministry, which runs ThraCoin." />
+      <PageTitle title={t("Contact us")} detail={t("Your message goes to the ministry, which runs ThraCoin.")} />
       <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-3">
       <div className="min-w-0 lg:col-span-2">
       <Section title={t("Send a message")}>
@@ -22,15 +25,14 @@ export default async function ContactPage() {
       </Section>
       </div>
       <div className="grid gap-6">
-        <Section title="Is it urgent?">
+        <Section title={t("Is it urgent?")}>
           <p className="text-sm text-stone-700">
-            This is not for emergencies. If someone needs blood urgently, call a hospital.
+            {t("This is not for emergencies. If someone needs blood urgently, call a hospital.")}
           </p>
         </Section>
         <Section title={t("Hospitals and medical stores")}>
           <p className="text-sm text-stone-700">
-            To join, send your organization’s name, city and wallet address. The ministry checks
-            them and adds you.
+            {t("To join, send your organization’s name, city and wallet address. The ministry checks them and adds you.")}
           </p>
         </Section>
       </div>

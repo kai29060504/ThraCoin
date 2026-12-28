@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTranslator } from "@/components/language";
+import { isStaffPage } from "@/lib/language";
 import { useEffect, useRef, type ReactNode } from "react";
 
 const LINKS = [
@@ -12,13 +13,11 @@ const LINKS = [
   ["/contact", "Contact us"],
 ] as const;
 
-const STAFF_PAGES = ["/ministry", "/hospital", "/store"];
-
 /** Hides its content on the pages where people work after connecting their wallet. `donor` keeps it on the donor's page. */
 export function PublicOnly({ donor = false, children }: { donor?: boolean; children: ReactNode }) {
   const path = usePathname();
-  const hidden = donor ? STAFF_PAGES : [...STAFF_PAGES, "/donor"];
-  return hidden.some((page) => path === page || path.startsWith(`${page}/`)) ? null : children;
+  const hidden = isStaffPage(path) || (!donor && path === "/donor");
+  return hidden ? null : children;
 }
 
 /** The links to public pages: a row on large screens, a menu on small ones. */

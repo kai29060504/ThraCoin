@@ -8,6 +8,10 @@ export function required(value: string, label: string, max = 100): string {
   return text;
 }
 
+/** ༠ to ༩ as 0 to 9, because the Dzongkha pages show numbers that way. */
+export const plainDigits = (value: string) =>
+  value.replace(/[༠-༩]/g, (digit) => String(digit.charCodeAt(0) - 0x0f20));
+
 export function emailAddress(value: string): string {
   const email = required(value, "Email", 200);
   if (!/^[^\s@]+@[^\s@]+$/.test(email)) throw new InputError("Enter a valid email address.");
