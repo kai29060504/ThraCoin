@@ -29,6 +29,16 @@ function wallet(): Eip1193Provider {
   return ethereum;
 }
 
+/**
+ * Phone browsers have no wallet, but the MetaMask app has a browser with one. Gives the link that
+ * opens this page there, or null on a computer and inside the app itself.
+ */
+export function walletAppLink(): string | null {
+  const phone = /android|iphone|ipad/i.test(navigator.userAgent);
+  if (!phone || /metamask/i.test(navigator.userAgent) || "ethereum" in window) return null;
+  return `https://link.metamask.io/dapp/${location.host}${location.pathname}`;
+}
+
 function code(error: unknown): number | undefined {
   const { code, data } = error as {
     code?: number;

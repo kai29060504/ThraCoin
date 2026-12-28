@@ -65,7 +65,7 @@ async function Registration() {
             {t("Get MetaMask")}
           </a>
           {" "}
-          {t("It is a free browser extension. Then come back and reload this page.")}
+          {t("It is a free browser extension, or an app on your phone. Then come back and reload this page.")}
         </p>
       </Section>
     );

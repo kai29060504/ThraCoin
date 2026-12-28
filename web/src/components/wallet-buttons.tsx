@@ -7,7 +7,7 @@ import { useFeedback } from "@/components/feedback";
 import { Spinner } from "@/components/icons";
 import { useTranslator } from "@/components/language";
 import { buttonStyle } from "@/components/ui";
-import { connect, createKey, deletePass, savePass, signSession, WalletError } from "@/lib/wallet";
+import { connect, createKey, deletePass, savePass, signSession, walletAppLink, WalletError } from "@/lib/wallet";
 
 /** The only place that opens the wallet app. */
 export function ConnectWallet() {
@@ -17,6 +17,12 @@ export function ConnectWallet() {
   const [busy, setBusy] = useState(false);
 
   async function signIn() {
+    const app = walletAppLink();
+    if (app) {
+      toast({ text: t("Opening the MetaMask app. Connect your wallet there. If it does not open, install the app first.") });
+      window.location.assign(app);
+      return;
+    }
     setBusy(true);
     let error: string | undefined;
     try {

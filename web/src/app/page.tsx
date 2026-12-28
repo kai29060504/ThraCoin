@@ -64,7 +64,7 @@ const QUESTIONS: [string, string][] = [
   ],
   [
     "What do I need to register?",
-    "A computer browser with the MetaMask wallet, and your phone number. The wallet is where you receive your coins. Bring your ID card to the hospital.",
+    "The MetaMask wallet, in a computer browser or as an app on your phone, and your phone number. The wallet is where you receive your coins. Bring your ID card to the hospital.",
   ],
   [
     "Does it cost anything?",
