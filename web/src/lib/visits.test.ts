@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
-import type { PGlite } from "@electric-sql/pglite";
-import { openDb } from "./db.ts";
+import type { Db } from "./db.ts";
+import { openTestDb } from "./test-db.ts";
 import { findDonor, listOffers, offerDonation, ownOffer, registerDonor, type Donor } from "./donors.ts";
 import { InputError } from "./input.ts";
 import { addOrganization } from "./organizations.ts";
@@ -15,11 +15,11 @@ const [H1, H2] = [1, 2];
 const NOW = new Date(2027, 0, 6, 12); // A Wednesday.
 const hours = { days: ["1", "4"], from: "540", to: "600", places: "1" };
 
-let db: PGlite;
+let db: Db;
 let donors: Donor[];
 
 before(async () => {
-  db = await openDb();
+  db = await openTestDb();
 });
 after(() => db.close());
 beforeEach(async () => {

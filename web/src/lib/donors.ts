@@ -1,4 +1,4 @@
-import type { PGlite } from "@electric-sql/pglite";
+import type { Db } from "./db.ts";
 import { BLOOD_GROUPS, type BloodGroup } from "./blood-groups.ts";
 import { hasWaitedLongEnough, nextDonationDate, type Sex } from "./eligibility.ts";
 import { emailAddress, InputError, plainDigits, required } from "./input.ts";
@@ -44,7 +44,7 @@ export function parseBloodGroup(value: string): BloodGroup {
   return group;
 }
 
-export async function findDonor(db: PGlite, wallet: string): Promise<Donor | null> {
+export async function findDonor(db: Db, wallet: string): Promise<Donor | null> {
   const { rows } = await db.query<Donor>(
     `select ${COLUMNS}, donors.email from donors where wallet = $1`,
     [wallet],
@@ -61,7 +61,7 @@ function parseContact(input: { city: string; phone: string; email: string }) {
 
 /** `wallet` must come from a signed-in session, so nobody can register someone else's. */
 export async function registerDonor(
-  db: PGlite,
+  db: Db,
   wallet: string,
   input: {
     name: string;
@@ -96,7 +96,7 @@ export async function registerDonor(
  * tested by then and labels the donor's bags. An empty `bloodGroup` leaves it as it is.
  */
 export async function updateDonor(
-  db: PGlite,
+  db: Db,
   donorId: number,
   input: { bloodGroup: string; city: string; phone: string; email: string },
 ): Promise<void> {
@@ -120,7 +120,7 @@ export async function updateDonor(
   });
 }
 
-async function lastDonation(db: Pick<PGlite, "query">, donorId: number): Promise<Date | null> {
+async function lastDonation(db: Pick<Db, "query">, donorId: number): Promise<Date | null> {
   const { rows } = await db.query<{ at: Date | null }>(
     "select max(donated_at) as at from donations where donor_id = $1 and not disputed",
     [donorId],
@@ -130,7 +130,7 @@ async function lastDonation(db: Pick<PGlite, "query">, donorId: number): Promise
 
 /** The longest deferral that still applies, from any hospital. */
 export async function currentDeferral(
-  db: Pick<PGlite, "query">,
+  db: Pick<Db, "query">,
   donorId: number,
   now: Date = new Date(),
 ): Promise<Deferral | null> {
@@ -146,7 +146,7 @@ export async function currentDeferral(
 
 /** Throws if a hospital deferred the donor, or if they gave blood too recently, at any hospital. */
 export async function checkWait(
-  db: Pick<PGlite, "query">,
+  db: Pick<Db, "query">,
   donor: { id: number; sex: Sex },
   now: Date,
 ): Promise<void> {
@@ -166,7 +166,7 @@ export async function checkWait(
 
 /** The end of the donor's waiting period, or null if they can donate now. */
 export async function waitingUntil(
-  db: PGlite,
+  db: Db,
   donor: Donor,
   now: Date = new Date(),
 ): Promise<string | null> {
@@ -177,7 +177,7 @@ export async function waitingUntil(
 
 /** Tells a hospital that the donor wants to come in. A newer offer replaces an older one. */
 export async function offerDonation(
-  db: PGlite,
+  db: Db,
   donor: Donor,
   hospitalId: number,
   now: Date = new Date(),
@@ -202,7 +202,7 @@ export async function offerDonation(
 
 /** The donor's open offer. `visitAt` is the time they booked, such as "2027-01-31 09:30". */
 export async function ownOffer(
-  db: PGlite,
+  db: Db,
   donorId: number,
 ): Promise<{ hospitalId: number; hospital: string; visitAt: string | null } | null> {
   const { rows } = await db.query<{ hospitalId: number; hospital: string; visitAt: string | null }>(
@@ -214,7 +214,7 @@ export async function ownOffer(
 }
 
 /** Donors who chose this hospital. Others' details are never shown to it. */
-export async function listOffers(db: PGlite, hospitalId: number): Promise<Offer[]> {
+export async function listOffers(db: Db, hospitalId: number): Promise<Offer[]> {
   const { rows } = await db.query<Offer>(
     `select ${COLUMNS}, offers.request_id is not null as "answeredAlert", ${VISIT} as "visitAt"
      from offers join donors on donors.id = offers.donor_id
@@ -225,7 +225,7 @@ export async function listOffers(db: PGlite, hospitalId: number): Promise<Offer[
 }
 
 /** For a donor who did not come. An alert they answered then looks for another donor. */
-export async function removeOffer(db: PGlite, hospitalId: number, donorId: number): Promise<void> {
+export async function removeOffer(db: Db, hospitalId: number, donorId: number): Promise<void> {
   const { rows } = await db.query(
     "delete from offers where donor_id = $1 and hospital_id = $2 returning donor_id",
     [donorId, hospitalId],
@@ -234,7 +234,7 @@ export async function removeOffer(db: PGlite, hospitalId: number, donorId: numbe
 }
 
 /** Names the hospital that took the blood. Of its use, says only whether: never where or for whom. */
-export async function listOwnDonations(db: PGlite, donorId: number): Promise<OwnDonation[]> {
+export async function listOwnDonations(db: Db, donorId: number): Promise<OwnDonation[]> {
   const { rows } = await db.query<OwnDonation>(
     `select d.id, d.chain_id as "chainId", h.name as hospital,
             to_char(d.donated_at, 'YYYY-MM-DD') as "donatedOn",
@@ -248,7 +248,7 @@ export async function listOwnDonations(db: PGlite, donorId: number): Promise<Own
 
 /** The donor's own donation that they have not disputed. Returns its ID on the blockchain. */
 export async function ownDonation(
-  db: PGlite,
+  db: Db,
   donorId: number,
   id: number,
 ): Promise<{ chainId: string | null }> {
@@ -264,7 +264,7 @@ export async function ownDonation(
  * The donor says this was not them. The donation no longer counts for them, and because nobody
  * knows whose blood it is, an unused bag leaves the stock until the hospital has checked it.
  */
-export async function disputeDonation(db: PGlite, donorId: number, id: number): Promise<void> {
+export async function disputeDonation(db: Db, donorId: number, id: number): Promise<void> {
   const { rows } = await db.query(
     `update donations set disputed = true,
             test_status = case when used_at is null and test_status = 'passed' then 'testing'

@@ -1,6 +1,7 @@
 import { HDNodeWallet, Interface, isError, Wallet } from "ethers";
 import type { Signer } from "ethers";
 import { InputError } from "./input.ts";
+import type { Db, Queries } from "./db.ts";
 import { coin, explainRevert, provider } from "./chain.ts";
 import type { SignedAction } from "./session.ts";
 import { IS_LOCAL_CHAIN, isMethod, THRACOIN_ABI, type Method } from "./thracoin.ts";
@@ -40,22 +41,40 @@ export function readAction(data: string): { method: Method; args: (string | numb
   };
 }
 
-// Transactions go out one at a time, so that two never get the same number.
-const queue = globalThis as typeof globalThis & {
-  thraQueue?: Promise<unknown>;
-  thraLast?: { nonce: number; at: number };
-};
+const SEND_TURN = 3;
 
-async function send(action: SignedAction) {
-  const wallet = feeWallet();
+/** Transactions go out one at a time, also from several servers, so that two never get the same number. */
+export async function nextNonce(
+  tx: Queries,
+  wallet: string,
+  pending: number,
+  now: Date = new Date(),
+): Promise<number> {
   // Some networks are slow to count our previous transaction.
-  const last = queue.thraLast;
-  const pending = await provider.getTransactionCount(wallet.address, "pending");
-  const nonce = last && Date.now() - last.at < 60_000 ? Math.max(pending, last.nonce + 1) : pending;
-  const sent = await coin.connect(wallet).getFunction("execute")(...callArgs(action), { nonce });
-  queue.thraLast = { nonce, at: Date.now() };
-  return sent;
+  const { rows } = await tx.query<{ nonce: number }>(
+    "select nonce from fee_wallet where wallet = $1 and sent_at > $2",
+    [wallet, new Date(now.getTime() - 60_000)],
+  );
+  return Math.max(pending, (rows[0]?.nonce ?? -1) + 1);
 }
+
+export async function saveNonce(tx: Queries, wallet: string, nonce: number, now: Date = new Date()) {
+  await tx.query(
+    `insert into fee_wallet (wallet, nonce, sent_at) values ($1, $2, $3)
+     on conflict (wallet) do update set nonce = excluded.nonce, sent_at = excluded.sent_at`,
+    [wallet, nonce, now],
+  );
+}
+
+const send = (db: Db, action: SignedAction) =>
+  db.transaction(async (tx) => {
+    const wallet = feeWallet();
+    const pending = await provider.getTransactionCount(wallet.address, "pending");
+    const nonce = await nextNonce(tx, wallet.address, pending);
+    const sent = await coin.connect(wallet).getFunction("execute")(...callArgs(action), { nonce });
+    await saveNonce(tx, wallet.address, nonce);
+    return sent;
+  }, SEND_TURN);
 
 const callArgs = (action: SignedAction) =>
   [action.session, action.sessionSignature, action.request, action.requestSignature] as const;
@@ -64,12 +83,10 @@ const callArgs = (action: SignedAction) =>
 export class PendingError extends InputError {}
 
 /** Sends a confirmed action and waits until it is on the blockchain. Returns its transaction hash. */
-export async function relay(action: SignedAction): Promise<string> {
+export async function relay(db: Db, action: SignedAction): Promise<string> {
   try {
     await coin.getFunction("execute").staticCall(...callArgs(action));
-    const turn = (queue.thraQueue ?? Promise.resolve()).then(() => send(action));
-    queue.thraQueue = turn.catch(() => {});
-    const sent = await turn;
+    const sent = await send(db, action);
     try {
       await sent.wait(1, 90_000);
     } catch (error) {

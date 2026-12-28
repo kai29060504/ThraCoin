@@ -1,5 +1,5 @@
 import { createHmac } from "node:crypto";
-import type { PGlite } from "@electric-sql/pglite";
+import type { Db } from "./db.ts";
 import { KNOWN } from "./deferrals.ts";
 import { InputError } from "./input.ts";
 import { IS_LOCAL_CHAIN } from "./thracoin.ts";
@@ -31,7 +31,7 @@ export function confirmedId(idNumber: string, again: string): string {
 
 /** Links an ID card to a donor whose row is already locked. One card fits only one donor. */
 export async function claimId(
-  tx: Pick<PGlite, "query">,
+  tx: Pick<Db, "query">,
   donorId: number,
   idNumber: string,
   replace = false,
@@ -59,7 +59,7 @@ export async function claimId(
 
 /** For a number that was typed wrongly before. Every change is recorded. */
 export async function correctId(
-  db: PGlite,
+  db: Db,
   hospitalId: number,
   donorId: number,
   idNumber: string,
@@ -84,7 +84,7 @@ export async function correctId(
 
 /** For the ministry, which sees only the name of the person whose card it has checked. */
 export async function findDonorById(
-  db: PGlite,
+  db: Db,
   idNumber: string,
 ): Promise<{ id: number; name: string; wallet: string }> {
   const { rows } = await db.query<{ id: number; name: string; wallet: string }>(
@@ -98,7 +98,7 @@ export async function findDonorById(
 }
 
 /** Refuses a wallet that already belongs to someone. An empty registration does not count. */
-async function checkNewWallet(db: Pick<PGlite, "query">, donorId: number, wallet: string) {
+async function checkNewWallet(db: Pick<Db, "query">, donorId: number, wallet: string) {
   const taken = await db.query(
     `select 1 from organizations where active and wallet = $1
      union all
@@ -117,7 +117,7 @@ async function checkNewWallet(db: Pick<PGlite, "query">, donorId: number, wallet
 export const canMoveDonor = checkNewWallet;
 
 /** Gives a donor's records to their new wallet. The blockchain must have moved the coins already. */
-export async function moveDonor(db: PGlite, donorId: number, wallet: string): Promise<void> {
+export async function moveDonor(db: Db, donorId: number, wallet: string): Promise<void> {
   await db.transaction(async (tx) => {
     const { rows } = await tx.query<{ wallet: string }>(
       "select wallet from donors where id = $1 for update",

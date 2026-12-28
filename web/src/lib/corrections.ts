@@ -1,4 +1,4 @@
-import type { PGlite } from "@electric-sql/pglite";
+import type { Db } from "./db.ts";
 import type { BloodGroup } from "./blood-groups.ts";
 import { KNOWN } from "./deferrals.ts";
 import { parseBloodGroup } from "./donors.ts";
@@ -28,7 +28,7 @@ export type Correction = {
  * hospital, have a wrong label, so they leave the stock until they are tested again.
  */
 export async function correctBloodGroup(
-  db: PGlite,
+  db: Db,
   hospitalId: number,
   donorId: number,
   input: { bloodGroup: string; reason: string },
@@ -70,7 +70,7 @@ export async function correctBloodGroup(
 }
 
 /** Corrections that affect bags of this hospital, whoever made them. */
-export async function listCorrections(db: PGlite, hospitalId: number): Promise<Correction[]> {
+export async function listCorrections(db: Db, hospitalId: number): Promise<Correction[]> {
   const { rows } = await db.query<Correction>(
     `select c.id, case when bool_or(x.hospital_id = $1) then d.name end as donor, c.old_group as "oldGroup", c.new_group as "newGroup", c.reason,
             h.name as hospital, to_char(c.created_at, 'YYYY-MM-DD') as "madeOn",

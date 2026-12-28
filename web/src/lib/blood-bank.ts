@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import type { PGlite } from "@electric-sql/pglite";
+import type { Db } from "./db.ts";
 import { emptyStock, redCellDonors, type BloodGroup, type Stock } from "./blood-groups.ts";
 import { claimId } from "./donor-id.ts";
 import { checkWait, parseBloodGroup, parseSex } from "./donors.ts";
@@ -43,7 +43,7 @@ export const USABLE = `d.used_at is null and d.test_status = 'passed'
  * For the ministry: totals only, never donor or patient details.
  * With `daysAhead`, counts only the bags that will still be usable that many days from now.
  */
-export async function listHospitalStock(db: PGlite, daysAhead = 0): Promise<HospitalStock[]> {
+export async function listHospitalStock(db: Db, daysAhead = 0): Promise<HospitalStock[]> {
   const hospitals = await listOrganizations(db, "hospital");
   const counts = await db.query<{ hospital_id: number; blood_group: BloodGroup; bags: number }>(
     `select ${HOLDER} as hospital_id, donors.blood_group, count(*)::int as bags
@@ -66,7 +66,7 @@ export async function listHospitalStock(db: PGlite, daysAhead = 0): Promise<Hosp
  * Bags this hospital collected or has now. Donor details stay with the hospital that collected the
  * bag, and patient details with the one that used it.
  */
-export async function listBags(db: PGlite, hospitalId: number): Promise<Bag[]> {
+export async function listBags(db: Db, hospitalId: number): Promise<Bag[]> {
   const { rows } = await db.query<Bag>(
     `select d.id, case when d.hospital_id = $1 then d.chain_id end as "chainId", d.bag_number as "bagNumber",
             donors.blood_group as "bloodGroup", case when d.hospital_id = $1 then donors.name end as "donorName",
@@ -94,7 +94,7 @@ export async function listBags(db: PGlite, hospitalId: number): Promise<Bag[]> {
 }
 
 export async function recordDonation(
-  db: PGlite,
+  db: Db,
   hospitalId: number,
   input: {
     donorName: string;
@@ -184,7 +184,7 @@ export async function recordDonation(
 
 /** What the blockchain needs to reward one of this hospital's donations. */
 export async function getReward(
-  db: PGlite,
+  db: Db,
   hospitalId: number,
   donationId: number,
 ): Promise<Reward> {
@@ -203,7 +203,7 @@ export async function getReward(
  * later, but a rejected bag can never come back into stock.
  */
 export async function recordTestResult(
-  db: PGlite,
+  db: Db,
   hospitalId: number,
   bagId: number,
   passed: boolean,
@@ -229,7 +229,7 @@ export async function recordTestResult(
  * never suit the patient. The cross-match itself happens in the lab: staff only confirm it here.
  */
 export async function markBagUsed(
-  db: PGlite,
+  db: Db,
   hospitalId: number,
   bagId: number,
   input: { patientId: string; patientGroup: string; crossMatched: boolean },

@@ -1,4 +1,4 @@
-import type { PGlite } from "@electric-sql/pglite";
+import type { Db } from "./db.ts";
 import { InputError, required } from "./input.ts";
 import { THRACOIN_ADDRESS } from "./thracoin.ts";
 
@@ -49,7 +49,7 @@ const CLAIMABLE = `o.store_id = $1 and o.status = 'collected' and lower(o.contra
 
 /** Finds out, once, whether older sales were paid on this contract or on one before it. */
 export async function checkOldSales(
-  db: PGlite,
+  db: Db,
   isPaid: (saleId: string) => Promise<boolean>,
 ): Promise<void> {
   const { rows } = await db.query<{ id: number; saleId: string }>(
@@ -62,7 +62,7 @@ export async function checkOldSales(
   }
 }
 
-export async function listClaimable(db: PGlite, storeId: number): Promise<ClaimedSale[]> {
+export async function listClaimable(db: Db, storeId: number): Promise<ClaimedSale[]> {
   const { rows } = await db.query<ClaimedSale>(
     `select ${SALE} from orders o join donors d on d.id = o.donor_id
      where ${CLAIMABLE} order by o.id limit ${MAX_SALES}`,
@@ -76,7 +76,7 @@ export async function listClaimable(db: PGlite, storeId: number): Promise<Claime
  * Call linkClaims first, so that a claim that was sent is never prepared again.
  */
 export async function prepareClaim(
-  db: PGlite,
+  db: Db,
   storeId: number,
   lastChainClaim: number,
 ): Promise<number> {
@@ -114,7 +114,7 @@ export async function prepareClaim(
 
 /** Just before a claim goes to the blockchain. Refuses any amount without a list of sales. */
 export async function startSendingClaim(
-  db: PGlite,
+  db: Db,
   storeId: number,
   amount: number,
 ): Promise<number> {
@@ -129,12 +129,12 @@ export async function startSendingClaim(
 }
 
 /** The claim certainly did not reach the blockchain, so the store can try again at once. */
-export async function claimNotSent(db: PGlite, id: number): Promise<void> {
+export async function claimNotSent(db: Db, id: number): Promise<void> {
   await db.query("update claims set sent_at = null where id = $1 and chain_id is null", [id]);
 }
 
 /** Matches sent claims with the blockchain, which decides whether they exist. */
-export async function linkClaims(db: PGlite, onChain: ChainClaim[]): Promise<void> {
+export async function linkClaims(db: Db, onChain: ChainClaim[]): Promise<void> {
   const { rows } = await db.query<{ id: number; wallet: string; amount: number; after: number }>(
     `select c.id, s.wallet, c.amount, c.after_chain_id as after
      from claims c join organizations s on s.id = c.store_id
@@ -158,7 +158,7 @@ export async function linkClaims(db: PGlite, onChain: ChainClaim[]): Promise<voi
  * Claims that did not come from the claim form: older ones, and those the contract opens when a
  * store is removed. They get the store's oldest unclaimed sales, but only if those add up exactly.
  */
-export async function listOtherClaims(db: PGlite, onChain: ChainClaim[]): Promise<void> {
+export async function listOtherClaims(db: Db, onChain: ChainClaim[]): Promise<void> {
   const known = await countClaimedSales(db);
   for (const claim of onChain.filter(({ id }) => !known.has(id)).reverse()) {
     await db.transaction(async (tx) => {
@@ -197,7 +197,7 @@ export async function listOtherClaims(db: PGlite, onChain: ChainClaim[]): Promis
  * The store may claim the sales of a refused claim again. The refused claim remembers which sales
  * it was for, so that its PDF stays the same.
  */
-export async function releaseRefused(db: PGlite, refused: number[]): Promise<void> {
+export async function releaseRefused(db: Db, refused: number[]): Promise<void> {
   if (refused.length === 0) return;
   await db.transaction(async (tx) => {
     const { rows } = await tx.query<{ id: number }>(
@@ -214,7 +214,7 @@ export async function releaseRefused(db: PGlite, refused: number[]): Promise<voi
 }
 
 /** Saved before the claim is refused on the blockchain, which decides whether it really is. */
-export async function saveRefusalReason(db: PGlite, chainId: number, reason: string): Promise<void> {
+export async function saveRefusalReason(db: Db, chainId: number, reason: string): Promise<void> {
   await db.query(
     `insert into claim_refusals (contract, chain_id, reason) values ($1, $2, $3)
      on conflict (contract, chain_id) do update set reason = excluded.reason`,
@@ -223,7 +223,7 @@ export async function saveRefusalReason(db: PGlite, chainId: number, reason: str
 }
 
 /** Reasons by claim number. Show one only if the blockchain says that the claim was refused. */
-export async function refusalReasons(db: PGlite): Promise<Map<number, string>> {
+export async function refusalReasons(db: Db): Promise<Map<number, string>> {
   const { rows } = await db.query<{ id: number; reason: string }>(
     "select chain_id as id, reason from claim_refusals where contract = $1",
     [THRACOIN_ADDRESS],
@@ -232,7 +232,7 @@ export async function refusalReasons(db: PGlite): Promise<Map<number, string>> {
 }
 
 /** How many sales each claim on the blockchain has. A claim that is missing here has no list. */
-export async function countClaimedSales(db: PGlite): Promise<Map<number, number>> {
+export async function countClaimedSales(db: Db): Promise<Map<number, number>> {
   const { rows } = await db.query<{ id: number; sales: number }>(
     `select c.chain_id as id, count(o.id)::int as sales
      from claims c join orders o on o.claim_id = c.id or o.id = any(c.refused_orders)
@@ -244,7 +244,7 @@ export async function countClaimedSales(db: PGlite): Promise<Map<number, number>
 
 /** What a sent claim is for. With `storeId`, only that store's own claims are found. */
 export async function getStatement(
-  db: PGlite,
+  db: Db,
   chainId: number,
   storeId?: number,
 ): Promise<Statement | null> {

@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import type { PGlite } from "@electric-sql/pglite";
+import type { Db } from "./db.ts";
 import { getAddress, verifyTypedData } from "ethers";
 import { InputError, walletAddress } from "./input.ts";
 import { DOMAIN, SESSION_TYPES, type Session } from "./session.ts";
@@ -14,7 +14,7 @@ const hash = (token: string) => createHash("sha256").update(token).digest("hex")
  * wallet, and lets `key`, which stays in their browser, confirm actions until it expires.
  */
 export async function createSignIn(
-  db: PGlite,
+  db: Db,
   address: string,
   key: string,
   origin: string,
@@ -40,7 +40,7 @@ export async function createSignIn(
 
 /** Checks the signature and starts a session. Each message works only once. */
 export async function completeSignIn(
-  db: PGlite,
+  db: Db,
   nonce: string,
   signature: string,
   now: Date = new Date(),
@@ -75,7 +75,7 @@ export async function completeSignIn(
 }
 
 export async function sessionWallet(
-  db: PGlite,
+  db: Db,
   token: string,
   now: Date = new Date(),
 ): Promise<string | null> {
@@ -86,6 +86,6 @@ export async function sessionWallet(
   return rows[0]?.wallet ?? null;
 }
 
-export async function endSession(db: PGlite, token: string): Promise<void> {
+export async function endSession(db: Db, token: string): Promise<void> {
   await db.query("delete from sessions where token_hash = $1", [hash(token)]);
 }

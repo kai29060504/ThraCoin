@@ -1,10 +1,18 @@
 import { mkdirSync } from "node:fs";
 import path from "node:path";
-import { PGlite } from "@electric-sql/pglite";
 import { seedDemoData, seedDemoProducts } from "./seed.ts";
 import { IS_LOCAL_CHAIN } from "./thracoin.ts";
 
-export type Db = PGlite;
+export type Queries = {
+  query<T = unknown>(text: string, values?: unknown[]): Promise<{ rows: T[] }>;
+};
+/** PGlite, which saves files on this computer, or an online Postgres database. */
+export type Db = Queries & {
+  exec(text: string): Promise<unknown>;
+  /** Transactions run one after the other. Give those that wait for the internet their own `turn`. */
+  transaction<T>(work: (tx: Queries) => Promise<T>, turn?: number): Promise<T>;
+  close(): Promise<void>;
+};
 
 /**
  * Private data that must never go on the blockchain lives here.
@@ -267,9 +275,17 @@ export const SCHEMA = `
     wallet text not null,
     expires_at timestamptz not null
   );
+
+  -- The last transaction the fee wallet sent. Its next one needs the next number.
+  create table if not exists fee_wallet (
+    wallet text primary key,
+    nonce integer not null,
+    sent_at timestamptz not null
+  );
 `;
 
 export async function openDb(dir?: string): Promise<Db> {
+  const { PGlite } = await import("@electric-sql/pglite");
   const db = await PGlite.create(dir);
   await db.exec(SCHEMA);
   return db;
@@ -282,6 +298,15 @@ async function seed(db: Db): Promise<void> {
 }
 
 async function openAppDb(): Promise<Db> {
+  const url = process.env.DATABASE_URL;
+  if (url) {
+    const { openPostgres } = await import("./postgres.ts");
+    const db = await openPostgres(url, SCHEMA);
+    await seed(db);
+    return db;
+  }
+  // Files do not last there, so donors' data would disappear.
+  if (process.env.VERCEL) throw new Error("Set DATABASE_URL to an online Postgres database.");
   const root = process.env.THRACOIN_DATA_DIR ?? ".data";
   const dir = path.resolve(/* turbopackIgnore: true */ process.cwd(), root, "db");
   mkdirSync(dir, { recursive: true });

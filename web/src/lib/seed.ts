@@ -1,4 +1,4 @@
-import type { PGlite } from "@electric-sql/pglite";
+import type { Db } from "./db.ts";
 import { BLOOD_GROUPS } from "./blood-groups.ts";
 
 // Wallets are Hardhat's public test accounts 1 to 4, the same ones that
@@ -31,7 +31,7 @@ const STORE = {
 };
 
 /** Fills an empty database with made-up hospitals, donors and bags, and one store. */
-export async function seedDemoData(db: PGlite): Promise<void> {
+export async function seedDemoData(db: Db): Promise<void> {
   // Demo bags from before lab tests were added. Only demo donations have no chain_id.
   await db.query(
     "update donations set test_status = 'passed' where chain_id is null and test_status = 'testing'",
@@ -109,7 +109,7 @@ const PRODUCTS: [string, string, number, number][] = [
 ];
 
 /** Gives the demo store something to sell, unless any store already has items. */
-export async function seedDemoProducts(db: PGlite): Promise<void> {
+export async function seedDemoProducts(db: Db): Promise<void> {
   await db.transaction(async (tx) => {
     const { rows } = await tx.query("select 1 from products limit 1");
     if (rows.length > 0) return;

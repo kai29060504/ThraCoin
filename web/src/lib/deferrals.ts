@@ -1,4 +1,4 @@
-import type { PGlite } from "@electric-sql/pglite";
+import type { Db } from "./db.ts";
 import type { BloodGroup } from "./blood-groups.ts";
 import { InputError } from "./input.ts";
 
@@ -13,7 +13,7 @@ export const KNOWN = `(exists (select 1 from offers o where o.donor_id = d.id an
   or exists (select 1 from deferrals f where f.donor_id = d.id and f.hospital_id = $1))`;
 
 /** The only donors this hospital can defer. */
-export async function listKnownDonors(db: PGlite, hospitalId: number): Promise<KnownDonor[]> {
+export async function listKnownDonors(db: Db, hospitalId: number): Promise<KnownDonor[]> {
   const { rows } = await db.query<KnownDonor>(
     `select d.id, d.name, d.blood_group as "bloodGroup",
             d.id_code is not null as "hasId"
@@ -29,7 +29,7 @@ export async function listKnownDonors(db: PGlite, hospitalId: number): Promise<K
  * or null for never. It replaces this hospital's earlier decision, but not another hospital's.
  */
 export async function deferDonor(
-  db: PGlite,
+  db: Db,
   hospitalId: number,
   donorId: number,
   until: string | null,
@@ -65,7 +65,7 @@ export async function deferDonor(
 }
 
 /** This hospital's decisions that still apply. */
-export async function listDeferrals(db: PGlite, hospitalId: number): Promise<OwnDeferral[]> {
+export async function listDeferrals(db: Db, hospitalId: number): Promise<OwnDeferral[]> {
   const { rows } = await db.query<OwnDeferral>(
     `select f.id, d.name, to_char(f.until, 'YYYY-MM-DD') as until
      from deferrals f join donors d on d.id = f.donor_id
@@ -77,7 +77,7 @@ export async function listDeferrals(db: PGlite, hospitalId: number): Promise<Own
 }
 
 /** Only the hospital that deferred the donor can undo it. */
-export async function liftDeferral(db: PGlite, hospitalId: number, id: number): Promise<void> {
+export async function liftDeferral(db: Db, hospitalId: number, id: number): Promise<void> {
   const { rows } = await db.query(
     `update deferrals set lifted_at = now()
      where id = $1 and hospital_id = $2 and lifted_at is null returning id`,

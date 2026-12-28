@@ -1,4 +1,4 @@
-import type { PGlite } from "@electric-sql/pglite";
+import type { Db } from "./db.ts";
 import { HOLDER, USABLE } from "./blood-bank.ts";
 import type { BloodGroup } from "./blood-groups.ts";
 import { InputError } from "./input.ts";
@@ -16,7 +16,7 @@ export type Transfer = {
 
 /** Takes a usable bag out of stock until the other hospital confirms that it arrived. */
 export async function sendBag(
-  db: PGlite,
+  db: Db,
   fromId: number,
   bagId: number,
   toId: number,
@@ -43,7 +43,7 @@ export async function sendBag(
 }
 
 /** Bags on the way to or from this hospital. */
-export async function listTransfers(db: PGlite, hospitalId: number): Promise<Transfer[]> {
+export async function listTransfers(db: Db, hospitalId: number): Promise<Transfer[]> {
   const { rows } = await db.query<Transfer>(
     `select t.id, d.bag_number as "bagNumber", donors.blood_group as "bloodGroup",
             to_char(d.expires_on, 'YYYY-MM-DD') as "expiresOn",
@@ -60,7 +60,7 @@ export async function listTransfers(db: PGlite, hospitalId: number): Promise<Tra
 
 /** The receiving hospital confirms. A damaged bag is rejected and can never be used. */
 export async function receiveBag(
-  db: PGlite,
+  db: Db,
   hospitalId: number,
   transferId: number,
   safe: boolean,
@@ -83,7 +83,7 @@ export async function receiveBag(
 
 /** The sending hospital takes the bag back into stock, because it never left. */
 export async function cancelTransfer(
-  db: PGlite,
+  db: Db,
   hospitalId: number,
   transferId: number,
 ): Promise<void> {

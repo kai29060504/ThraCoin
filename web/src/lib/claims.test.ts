@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
-import type { PGlite } from "@electric-sql/pglite";
 import { PDFDocument } from "pdf-lib";
 import { claimPdf, claimProblems, type ClaimCheck } from "./claim-pdf.ts";
 import {
@@ -18,7 +17,8 @@ import {
   startSendingClaim,
   type Statement,
 } from "./claims.ts";
-import { openDb } from "./db.ts";
+import type { Db } from "./db.ts";
+import { openTestDb } from "./test-db.ts";
 import { findDonor, registerDonor } from "./donors.ts";
 import { InputError } from "./input.ts";
 import { addOrganization } from "./organizations.ts";
@@ -29,7 +29,7 @@ const rejects = (promise: Promise<unknown>, message: RegExp) =>
   assert.rejects(promise, (error) => error instanceof InputError && message.test(error.message));
 const [S1, S2] = [1, 2];
 
-let db: PGlite;
+let db: Db;
 let code: string;
 let payments = 0;
 
@@ -46,7 +46,7 @@ const claimable = async (store = S1) => (await listClaimable(db, store)).map(({ 
 const onChain = (id: number, amount: number, store = S1) => ({ id, store: wallet(store), amount });
 
 before(async () => {
-  db = await openDb();
+  db = await openTestDb();
 });
 after(() => db.close());
 beforeEach(async () => {

@@ -1,4 +1,4 @@
-import type { PGlite } from "@electric-sql/pglite";
+import type { Db } from "./db.ts";
 import { checkWait, type Donor } from "./donors.ts";
 import { InputError, wholeNumber } from "./input.ts";
 
@@ -25,7 +25,7 @@ export const clock = (minutes: number) =>
 const COLUMNS =
   "visit_days as days, visit_from as \"from\", visit_to as \"to\", visit_places as places";
 
-export async function getVisitHours(db: PGlite, hospitalId: number): Promise<VisitHours> {
+export async function getVisitHours(db: Db, hospitalId: number): Promise<VisitHours> {
   const { rows } = await db.query<VisitHours>(
     `select ${COLUMNS} from organizations where id = $1 and kind = 'hospital' and active`,
     [hospitalId],
@@ -36,7 +36,7 @@ export async function getVisitHours(db: PGlite, hospitalId: number): Promise<Vis
 
 /** Visits that are already booked stay as they are. */
 export async function setVisitHours(
-  db: PGlite,
+  db: Db,
   hospitalId: number,
   input: { days: string[]; from: string; to: string; places: string },
 ): Promise<void> {
@@ -67,7 +67,7 @@ function daysAhead(now: Date): Date[] {
 
 /** Every time that still has a place. */
 export async function freeVisits(
-  db: Pick<PGlite, "query">,
+  db: Pick<Db, "query">,
   hospitalId: number,
   now: Date = new Date(),
 ): Promise<VisitDay[]> {
@@ -98,7 +98,7 @@ export async function freeVisits(
 
 /** Books a time at the hospital the donor chose. A new time replaces the old one. */
 export async function bookVisit(
-  db: PGlite,
+  db: Db,
   donor: Donor,
   day: string,
   time: string,
@@ -125,7 +125,7 @@ export async function bookVisit(
 }
 
 /** The donor's offer stays, so the hospital can still call them. */
-export async function cancelVisit(db: PGlite, donorId: number): Promise<void> {
+export async function cancelVisit(db: Db, donorId: number): Promise<void> {
   const { rows } = await db.query(
     "update offers set visit_at = null where donor_id = $1 and visit_at is not null returning donor_id",
     [donorId],

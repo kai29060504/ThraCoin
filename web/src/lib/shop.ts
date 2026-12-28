@@ -1,4 +1,4 @@
-import type { PGlite } from "@electric-sql/pglite";
+import type { Db } from "./db.ts";
 import { InputError, plainDigits, required, wholeNumber } from "./input.ts";
 import { THRACOIN_ADDRESS } from "./thracoin.ts";
 
@@ -65,7 +65,7 @@ function photoType(data: Uint8Array): string {
 }
 
 export async function getProductImage(
-  db: PGlite,
+  db: Db,
   id: number,
 ): Promise<{ data: Uint8Array; type: string } | null> {
   const { rows } = await db.query<{ data: Uint8Array; type: string }>(
@@ -78,7 +78,7 @@ export async function getProductImage(
 // --- Store ---
 
 export async function addProduct(
-  db: PGlite,
+  db: Db,
   storeId: number,
   input: { name: string; category: string; price: string; stock: string; photo?: Uint8Array },
 ): Promise<void> {
@@ -101,7 +101,7 @@ export async function addProduct(
 
 /** Changes the price, and the photo if there is a new one. */
 export async function editProduct(
-  db: PGlite,
+  db: Db,
   storeId: number,
   id: number,
   input: { price: string; photo?: Uint8Array },
@@ -119,7 +119,7 @@ export async function editProduct(
 }
 
 export async function addStock(
-  db: PGlite,
+  db: Db,
   storeId: number,
   id: number,
   quantity: number,
@@ -134,7 +134,7 @@ export async function addStock(
 
 /** Takes items out of stock. Purchases with ThraCoin do this by themselves. */
 export async function takeStock(
-  db: PGlite,
+  db: Db,
   storeId: number,
   id: number,
   quantity: number,
@@ -157,7 +157,7 @@ export async function takeStock(
   });
 }
 
-export async function removeProduct(db: PGlite, storeId: number, id: number): Promise<void> {
+export async function removeProduct(db: Db, storeId: number, id: number): Promise<void> {
   const { rows } = await db.query(
     "update products set active = false where id = $1 and store_id = $2 and active returning id",
     [id, storeId],
@@ -165,7 +165,7 @@ export async function removeProduct(db: PGlite, storeId: number, id: number): Pr
   if (rows.length === 0) throw new InputError("This item was already removed.");
 }
 
-export async function listProducts(db: PGlite, storeId: number): Promise<Product[]> {
+export async function listProducts(db: Db, storeId: number): Promise<Product[]> {
   const { rows } = await db.query<Product>(
     `select p.id, p.name, p.category, p.price, p.stock,
             p.image_version as photo, p.sold_in_store as "soldInStore",
@@ -179,7 +179,7 @@ export async function listProducts(db: PGlite, storeId: number): Promise<Product
 
 // --- Donor ---
 
-export async function listShopItems(db: PGlite): Promise<ShopItem[]> {
+export async function listShopItems(db: Db): Promise<ShopItem[]> {
   const { rows } = await db.query<ShopItem>(
     `select p.id, p.name, p.category, p.price, p.stock,
             p.image_version as photo, s.name as store, s.city
@@ -191,7 +191,7 @@ export async function listShopItems(db: PGlite): Promise<ShopItem[]> {
 
 /** The store starts a sale at the counter. The items are set aside until it is paid or cancelled. */
 export async function startSale(
-  db: PGlite,
+  db: Db,
   storeId: number,
   shopCode: string,
   productId: number,
@@ -240,7 +240,7 @@ const ORDER = `o.id, o.item, o.quantity, o.total, d.shop_code as "shopCode", o.s
 
 /** `party` limits the list to one donor or one store. */
 export async function listOrders(
-  db: PGlite,
+  db: Db,
   party: { donorId: number } | { storeId: number },
 ): Promise<Order[]> {
   const [column, id] =
@@ -256,7 +256,7 @@ export async function listOrders(
 
 /** Finds an order for its donor or its store. Anyone else gets an error. */
 export async function getPayable(
-  db: PGlite,
+  db: Db,
   id: number,
   party: { donorId: number } | { storeId: number },
 ): Promise<Payable> {
@@ -274,7 +274,7 @@ export async function getPayable(
 }
 
 /** Links the first unused payment to an order. Returns whether the order is now paid. */
-export async function settleOrder(db: PGlite, id: number, payments: Payment[]): Promise<boolean> {
+export async function settleOrder(db: Db, id: number, payments: Payment[]): Promise<boolean> {
   return db.transaction(async (tx) => {
     const { rows } = await tx.query<{ status: OrderStatus; product_id: number; quantity: number }>(
       "select status, product_id, quantity from orders where id = $1 for update",
@@ -307,7 +307,7 @@ export async function settleOrder(db: PGlite, id: number, payments: Payment[]): 
 }
 
 /** Only for unpaid orders. Check the blockchain for a payment first. */
-export async function cancelOrder(db: PGlite, id: number): Promise<void> {
+export async function cancelOrder(db: Db, id: number): Promise<void> {
   await db.transaction(async (tx) => {
     const { rows } = await tx.query<{ product_id: number; quantity: number }>(
       `update orders set status = 'cancelled' where id = $1 and status = 'pending'
@@ -323,7 +323,7 @@ export async function cancelOrder(db: PGlite, id: number): Promise<void> {
 }
 
 /** Records that the donor received what they paid for. */
-export async function handOver(db: PGlite, storeId: number, id: number): Promise<void> {
+export async function handOver(db: Db, storeId: number, id: number): Promise<void> {
   const { rows } = await db.query(
     `update orders set status = 'collected', collected_at = now()
      where id = $1 and store_id = $2 and status = 'paid' returning id`,
@@ -334,7 +334,7 @@ export async function handOver(db: PGlite, storeId: number, id: number): Promise
 
 /** Refunds that a store started. The blockchain decides whether they were completed. */
 export async function syncRefunds(
-  db: PGlite,
+  db: Db,
   party: { donorId: number } | { storeId: number },
   isRefunded: (saleId: string) => Promise<boolean>,
 ): Promise<void> {
@@ -350,7 +350,7 @@ export async function syncRefunds(
 
 /** Checks that a sale can be refunded, and remembers what happens to its items. */
 export async function startRefund(
-  db: PGlite,
+  db: Db,
   storeId: number,
   id: number,
   restock: boolean,
@@ -368,7 +368,7 @@ export async function startRefund(
 }
 
 /** Only after the blockchain shows the refund. */
-export async function finishRefund(db: PGlite, id: number): Promise<void> {
+export async function finishRefund(db: Db, id: number): Promise<void> {
   await db.query(
     `with done as (
        update orders set status = 'refunded', claim_id = null

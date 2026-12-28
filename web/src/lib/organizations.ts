@@ -1,4 +1,4 @@
-import type { PGlite } from "@electric-sql/pglite";
+import type { Db } from "./db.ts";
 import { InputError, required, walletAddress } from "./input.ts";
 
 export type OrgKind = "hospital" | "store";
@@ -12,7 +12,7 @@ export type Organization = {
 
 const COLUMNS = "id, kind, name, city, wallet";
 
-export async function listOrganizations(db: PGlite, kind: OrgKind): Promise<Organization[]> {
+export async function listOrganizations(db: Db, kind: OrgKind): Promise<Organization[]> {
   const { rows } = await db.query<Organization>(
     `select ${COLUMNS} from organizations where active and kind = $1 order by name`,
     [kind],
@@ -20,7 +20,7 @@ export async function listOrganizations(db: PGlite, kind: OrgKind): Promise<Orga
   return rows;
 }
 
-export async function getOrganization(db: PGlite, id: number): Promise<Organization | null> {
+export async function getOrganization(db: Db, id: number): Promise<Organization | null> {
   const { rows } = await db.query<Organization>(
     `select ${COLUMNS} from organizations where active and id = $1`,
     [id],
@@ -28,7 +28,7 @@ export async function getOrganization(db: PGlite, id: number): Promise<Organizat
   return rows[0] ?? null;
 }
 
-export async function findOrganization(db: PGlite, wallet: string): Promise<Organization | null> {
+export async function findOrganization(db: Db, wallet: string): Promise<Organization | null> {
   const { rows } = await db.query<Organization>(
     `select ${COLUMNS} from organizations where active and wallet = $1`,
     [wallet],
@@ -37,7 +37,7 @@ export async function findOrganization(db: PGlite, wallet: string): Promise<Orga
 }
 
 /** Names by wallet, including removed organizations, which may still be owed money. */
-export async function organizationNames(db: PGlite): Promise<Map<string, string>> {
+export async function organizationNames(db: Db): Promise<Map<string, string>> {
   const { rows } = await db.query<{ wallet: string; name: string }>(
     "select wallet, name from organizations order by active, id",
   );
@@ -45,7 +45,7 @@ export async function organizationNames(db: PGlite): Promise<Map<string, string>
 }
 
 export async function addOrganization(
-  db: PGlite,
+  db: Db,
   kind: OrgKind,
   input: { name: string; city: string; wallet: string },
 ): Promise<string> {
@@ -71,7 +71,7 @@ export async function addOrganization(
 }
 
 /** Closes an organization but keeps its records, so past bags can still be traced. */
-export async function removeOrganization(db: PGlite, id: number): Promise<void> {
+export async function removeOrganization(db: Db, id: number): Promise<void> {
   await db.transaction(async (tx) => {
     const { rows } = await tx.query(
       "update organizations set active = false where id = $1 and active returning id",
@@ -84,7 +84,7 @@ export async function removeOrganization(db: PGlite, id: number): Promise<void> 
 
 /** Shown to everyone on the front page. */
 export async function publicTotals(
-  db: PGlite,
+  db: Db,
 ): Promise<{ hospitals: number; stores: number; donations: number }> {
   const { rows } = await db.query<{ hospitals: number; stores: number; donations: number }>(
     `select (select count(*)::int from organizations where active and kind = 'hospital') as hospitals,

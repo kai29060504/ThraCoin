@@ -1,4 +1,4 @@
-import type { PGlite } from "@electric-sql/pglite";
+import type { Db } from "./db.ts";
 import { listHospitalStock } from "./blood-bank.ts";
 import {
   BLOOD_GROUPS,
@@ -65,7 +65,7 @@ const READY = `d.phone is not null
       and (f.until is null or f.until > current_date))`;
 
 /** How many registered donors in each blood group have finished waiting. Only counts are shared. */
-export async function countReadyDonors(db: PGlite): Promise<Stock> {
+export async function countReadyDonors(db: Db): Promise<Stock> {
   const { rows } = await db.query<{ blood_group: BloodGroup; count: number }>(
     `select d.blood_group, count(*)::int as count from donors d
      where ${READY} group by d.blood_group`,
@@ -77,7 +77,7 @@ export async function countReadyDonors(db: PGlite): Promise<Stock> {
 }
 
 export async function findBlood(
-  db: PGlite,
+  db: Db,
   hospital: Organization,
   patient: BloodGroup,
 ): Promise<Found> {
@@ -114,7 +114,7 @@ export async function findBlood(
  * Only for sending: no hospital and not even the ministry may see them.
  */
 export async function alertEmails(
-  db: PGlite,
+  db: Db,
   hospitalId: number | null,
   bloodGroup: BloodGroup,
 ): Promise<string[]> {
@@ -132,7 +132,7 @@ export async function alertEmails(
 
 /** `hospitalId` is null for the ministry, here and below. */
 export async function sendAlert(
-  db: PGlite,
+  db: Db,
   hospitalId: number | null,
   input: { bloodGroup: BloodGroup; bags: number | null; urgency: Urgency; message: string },
 ): Promise<void> {
@@ -156,7 +156,7 @@ export async function sendAlert(
 }
 
 export async function closeAlert(
-  db: PGlite,
+  db: Db,
   hospitalId: number | null,
   id: number,
 ): Promise<void> {
@@ -169,7 +169,7 @@ export async function closeAlert(
 }
 
 export async function listSentAlerts(
-  db: PGlite,
+  db: Db,
   hospitalId: number | null,
 ): Promise<SentAlert[]> {
   const { rows } = await db.query<SentAlert>(
@@ -185,7 +185,7 @@ export async function listSentAlerts(
 
 /** Open alerts this donor could help with now. The patient's blood group is not included. */
 export async function listDonorAlerts(
-  db: PGlite,
+  db: Db,
   donor: Donor,
   now: Date = new Date(),
 ): Promise<DonorAlert[]> {
@@ -211,7 +211,7 @@ export async function listDonorAlerts(
  * if the ministry sent it, the one the donor chose.
  */
 export async function answerAlert(
-  db: PGlite,
+  db: Db,
   donor: Donor,
   id: number,
   chosenHospitalId?: number,

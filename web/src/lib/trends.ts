@@ -1,9 +1,9 @@
-import type { PGlite } from "@electric-sql/pglite";
+import type { Db } from "./db.ts";
 
 export type Month = { month: string; donations: number; used: number };
 
 /** Donations and used bags in each of the last 12 months, oldest first. Only counts, no people. */
-export async function monthlyTotals(db: PGlite, now: Date = new Date()): Promise<Month[]> {
+export async function monthlyTotals(db: Db, now: Date = new Date()): Promise<Month[]> {
   const { rows } = await db.query<Month>(
     `with months as (
        select generate_series(date_trunc('month', $1::timestamptz at time zone 'UTC') - interval '11 months',

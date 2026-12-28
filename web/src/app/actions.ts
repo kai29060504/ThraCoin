@@ -194,7 +194,7 @@ export async function sendConfirmedAction(action: SignedAction): Promise<Result>
     const hash =
       method === "claimReimbursement"
         ? await sendClaim(db, viewer, action, Number(args[0]))
-        : await relay(action);
+        : await relay(db, action);
     // It is already on the blockchain, so a problem here must not look like a failure.
     await saveActivity(db, viewer.wallet, hash, method, args).catch(console.error);
     return { hash };
@@ -207,7 +207,7 @@ async function sendClaim(db: Db, viewer: Viewer, action: SignedAction, amount: n
   const claim = await startSendingClaim(db, viewer.org.id, amount);
   let hash: string;
   try {
-    hash = await relay(action);
+    hash = await relay(db, action);
   } catch (error) {
     if (error instanceof InputError && !(error instanceof PendingError)) {
       await claimNotSent(db, claim);
@@ -302,6 +302,9 @@ export async function addOrganizationAction(kind: OrgKind, form: FormData): Prom
       city: field(form, "city"),
       wallet: field(form, "wallet"),
     });
+    if ((await chainRole(wallet)) === kind) {
+      return { message: "Added. It was already registered on the blockchain." };
+    }
     return {
       saved: "Saved.",
       tx: { from, method: ADD[kind], args: [wallet], about: field(form, "name") },

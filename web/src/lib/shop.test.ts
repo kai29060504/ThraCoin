@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
-import type { PGlite } from "@electric-sql/pglite";
-import { openDb } from "./db.ts";
+import type { Db } from "./db.ts";
+import { openTestDb } from "./test-db.ts";
 import { findDonor, registerDonor } from "./donors.ts";
 import { InputError } from "./input.ts";
 import { addOrganization, removeOrganization } from "./organizations.ts";
@@ -33,7 +33,7 @@ const payment = (n: number) => ({ txHash: `0x${n}`, logIndex: 0 });
 const wipe = () =>
   db.exec("truncate orders, products, donations, donors, organizations restart identity cascade");
 
-let db: PGlite;
+let db: Db;
 let item: number;
 const [S1, S2, DONOR, OTHER] = [1, 2, 1, 2];
 const only = async () => (await listProducts(db, S1))[0];
@@ -43,7 +43,7 @@ const sell = async (donor: number, product: number, quantity: number, block: num
   startSale(db, S1, await codeOf(donor), product, quantity, block);
 
 before(async () => {
-  db = await openDb();
+  db = await openTestDb();
 });
 after(() => db.close());
 beforeEach(async () => {

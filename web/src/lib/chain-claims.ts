@@ -1,4 +1,4 @@
-import type { PGlite } from "@electric-sql/pglite";
+import type { Db } from "./db.ts";
 import { coin, hasRefunds, listClaims, type Claim } from "./chain.ts";
 import { checkOldSales, linkClaims, listOtherClaims, releaseRefused } from "./claims.ts";
 
@@ -15,7 +15,7 @@ export async function getClaim(id: number): Promise<Pick<Claim, "amount" | "paid
 }
 
 /** Reads all claims, newest first, and brings the database up to date with them. */
-export async function syncClaims(db: PGlite): Promise<Claim[]> {
+export async function syncClaims(db: Db): Promise<Claim[]> {
   const claims = await listClaims();
   await checkOldSales(db, isSalePaid);
   await linkClaims(db, claims);

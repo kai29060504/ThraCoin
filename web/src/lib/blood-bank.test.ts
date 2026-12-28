@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
-import type { PGlite } from "@electric-sql/pglite";
 import { getReward, listBags, listHospitalStock, markBagUsed, recordDonation, recordTestResult } from "./blood-bank.ts";
 import { correctBloodGroup, listCorrections } from "./corrections.ts";
-import { openDb } from "./db.ts";
+import type { Db } from "./db.ts";
+import { openTestDb } from "./test-db.ts";
 import { deferDonor, liftDeferral, listDeferrals, listKnownDonors } from "./deferrals.ts";
 import {
   confirmedId,
@@ -54,7 +54,7 @@ const wallet = (n: number) => `0x${n.toString(16).padStart(40, "0")}`;
 const rejects = (promise: Promise<unknown>, message: RegExp) =>
   assert.rejects(promise, (error) => error instanceof InputError && message.test(error.message));
 
-let db: PGlite;
+let db: Db;
 let a: number;
 let b: number;
 
@@ -84,7 +84,7 @@ const stockOf = async (id: number) =>
   (await listHospitalStock(db)).find((hospital) => hospital.id === id)?.stock;
 
 before(async () => {
-  db = await openDb();
+  db = await openTestDb();
 });
 after(() => db.close());
 beforeEach(async () => {

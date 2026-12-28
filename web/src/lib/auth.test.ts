@@ -1,18 +1,18 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import type { PGlite } from "@electric-sql/pglite";
 import { Wallet } from "ethers";
 import { completeSignIn, createSignIn, endSession, SESSION_MS, sessionWallet } from "./auth.ts";
-import { openDb } from "./db.ts";
+import type { Db } from "./db.ts";
+import { openTestDb } from "./test-db.ts";
 import { DOMAIN, SESSION_TYPES, type Session } from "./session.ts";
 
 const owner = Wallet.createRandom();
 const ORIGIN = "http://localhost:3000";
 const key = Wallet.createRandom().address;
 const signed = (session: Session, by = owner) => by.signTypedData(DOMAIN, SESSION_TYPES, session);
-let db: PGlite;
+let db: Db;
 before(async () => {
-  db = await openDb();
+  db = await openTestDb();
 });
 after(() => db.close());
 

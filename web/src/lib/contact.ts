@@ -1,4 +1,4 @@
-import type { PGlite } from "@electric-sql/pglite";
+import type { Db } from "./db.ts";
 import { emailAddress, required } from "./input.ts";
 
 export type ContactMessage = {
@@ -10,7 +10,7 @@ export type ContactMessage = {
 };
 
 export async function saveMessage(
-  db: PGlite,
+  db: Db,
   input: { name: string; email: string; message: string },
 ): Promise<void> {
   const name = required(input.name, "Name");
@@ -23,7 +23,7 @@ export async function saveMessage(
   ]);
 }
 
-export async function latestMessages(db: PGlite): Promise<ContactMessage[]> {
+export async function latestMessages(db: Db): Promise<ContactMessage[]> {
   const { rows } = await db.query<ContactMessage>(
     `select id, name, email, message, to_char(created_at, 'YYYY-MM-DD') as "sentOn"
      from contact_messages order by id desc limit 500`,

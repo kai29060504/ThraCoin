@@ -177,7 +177,8 @@ a text that is not there shows in English.
 
 ## More
 
-[web/README.md](web/README.md) has more about email alerts, ID cards and moving to a new contract.
+[web/README.md](web/README.md) has more about putting the website online, email alerts, ID cards and
+moving to a new contract.
 
 ## Work together
 
