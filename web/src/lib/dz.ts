@@ -228,8 +228,6 @@ export const DZONGKHA: Record<string, string> = {
   "Details stay private": "རྒྱས་བཤད་ཚུ་ གསང་བ་སྦེ་བཞགཔ་ཨིན།",
   "Names, blood groups and patient records are never put on the blockchain.":
     "མིང་དང་ ཁྲག་གི་སྡེ་ཚན་ ནདཔ་གི་ཐོ་ཚུ་ blockchain ནང་ ནམ་ཡང་མི་བཙུགས།",
-  "A computer browser with the MetaMask wallet, and your phone number. The wallet is where you receive your coins. Bring your ID card to the hospital.":
-    "MetaMask དངུལ་ཁུག་ཡོད་པའི་ གློག་རིག་བརྡ་འཚོལ་ཆས་དང་ ཁྱོད་ཀྱི་བརྒྱུད་འཕྲིན་ཨང་དགོ ཁྱོད་ལུ་ ThraCoin དངུལ་ཁུག་དེ་ནང་ཐོབ་འོང་། སྨན་ཁང་ལུ་ ངོ་སྤྲོད་ལག་ཁྱེར་འབག་ཤོག",
   "No. Registering, donating and confirming are free for you. The app pays the network fees.":
     "མེན། ཐོ་བཀོད་འབད་ནི་དང་ ཁྲག་བྱིན་ནི་ ངེས་གཏན་བཟོ་ནི་ཚུ་ ཁྱོད་ལུ་རིན་མེད་ཨིན། ཡོངས་འབྲེལ་གླ་ཚུ་ ཡོངས་འབྲེལ་ས་ཁོངས་འདི་གིས་སྤྲོདཔ་ཨིན།",
   "Pay for medical supplies at the stores on ThraCoin. Coins can’t be sold or sent to other people.":
@@ -255,8 +253,6 @@ export const DZONGKHA: Record<string, string> = {
     "ཁྱོད་ལུ་ ThraCoin དངུལ་ཁུག་ནང་ཐོབ་འོང་། མཐུད་ནི་ལུ་རིན་མེད། ཐེངས་གཅིག་མཐུད་དེ་ དེའི་ཤུལ་ལས་ ག་ར་ཡོངས་འབྲེལ་ས་ཁོངས་འདི་ནང་ ངེས་གཏན་བཟོཝ་ཨིན།",
   "No wallet yet?": "ད་ལྟོ་དངུལ་ཁུག་མེད་ག",
   "Get MetaMask": "MetaMask ལེན།",
-  "It is a free browser extension. Then come back and reload this page.":
-    "འདི་ བརྡ་འཚོལ་ཆས་ཀྱི་ རིན་མེད་ཁ་སྐོང་ཅིག་ཨིན། དེའི་ཤུལ་ལས་ ལོག་འོངས་ཏེ་ ཤོག་ལེབ་འདི་སླར་མངོན་འབད།",
   "This wallet belongs to an organization. To donate, connect a personal wallet.":
     "དངུལ་ཁུག་འདི་ ལས་ཚོགས་ཅིག་གི་ཨིན། ཁྲག་བྱིན་ནི་ལུ་ རང་སོའི་དངུལ་ཁུག་མཐུད།",
   "Only the hospital you choose sees them.": "ཁྱོད་ཀྱིས་གདམ་པའི་སྨན་ཁང་གིས་རྐྱངམ་ཅིག་ མཐོངམ་ཨིན།",
@@ -346,8 +342,6 @@ export const DZONGKHA: Record<string, string> = {
 
 /** Consent, health and emergency texts. The website shows the English below each of them. */
 export const DZONGKHA_SAFETY: Record<string, string> = {
-  "The Dzongkha text has not been checked by a fluent speaker yet. Consent and health information also shows the English text, which is the one that counts.":
-    "རྫོང་ཁ་འདི་ རྫོང་ཁ་ལེགས་ཤོམ་ཤེས་མི་ཅིག་གིས་ ད་ཚུན་བརྟག་དཔྱད་འབད་མ་ཡོད། ཁས་ལེན་དང་གཟུགས་ཁམས་ཀྱི་བརྡ་དོན་ལུ་ ཨིང་སྐད་ཡང་ཡོད། ཨིང་སྐད་འདི་ ངེས་བདེན་སྦེ་བརྩིས།",
   "Not for emergencies. If someone needs blood urgently, call a hospital.":
     "འདི་ གློ་བུར་གྱི་དོན་ལུ་མེན། མི་ཅིག་ལུ་ ཁྲག་འཕྲལ་ལས་དགོ་པ་ཅིན་ སྨན་ཁང་ལུ་བརྒྱུད་འཕྲིན་གཏང་།",
   "Is it urgent?": "འཕྲལ་མགྱོགས་ཨིན་ན།",
