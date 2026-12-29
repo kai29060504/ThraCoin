@@ -174,8 +174,6 @@ export const DZONGKHA: Record<string, string> = {
   // Signing in
   "No wallet found. Install the MetaMask extension first.":
     "དངུལ་ཁུག་མ་ཐོབ། དང་པ་ར་ MetaMask གཞི་བཙུགས་འབད།",
-  "Opening the MetaMask app. Connect your wallet there. If it does not open, install the app first.":
-    "MetaMask གློག་རིམ་ཁ་ཕྱེ་དོ། དེ་ནང་ལས་ དངུལ་ཁུག་མཐུད། ཁ་མ་ཕྱེ་བ་ཅིན་ དང་པ་ར་ གློག་རིམ་གཞི་བཙུགས་འབད།",
   "You cancelled in your wallet.": "ཁྱོད་ཀྱིས་ དངུལ་ཁུག་ནང་ ཆ་མེད་བཏང་ཡི།",
   "Your wallet is already waiting for you. Open it to continue.":
     "ཁྱོད་ཀྱི་དངུལ་ཁུག་གིས་ སྒུག་སྟེ་ཡོད། འཕྲོ་མཐུད་ནི་ལུ་ ཁ་ཕྱེ།",
@@ -230,8 +228,8 @@ export const DZONGKHA: Record<string, string> = {
   "Details stay private": "རྒྱས་བཤད་ཚུ་ གསང་བ་སྦེ་བཞགཔ་ཨིན།",
   "Names, blood groups and patient records are never put on the blockchain.":
     "མིང་དང་ ཁྲག་གི་སྡེ་ཚན་ ནདཔ་གི་ཐོ་ཚུ་ blockchain ནང་ ནམ་ཡང་མི་བཙུགས།",
-  "The MetaMask wallet, in a computer browser or as an app on your phone, and your phone number. The wallet is where you receive your coins. Bring your ID card to the hospital.":
-    "གློག་རིག་བརྡ་འཚོལ་ཆས་ ཡང་ན་ འགྲུལ་འཕྲིན་ནང་ MetaMask དངུལ་ཁུག་དང་ ཁྱོད་ཀྱི་བརྒྱུད་འཕྲིན་ཨང་དགོ ཁྱོད་ལུ་ ThraCoin དངུལ་ཁུག་དེ་ནང་ཐོབ་འོང་། སྨན་ཁང་ལུ་ ངོ་སྤྲོད་ལག་ཁྱེར་འབག་ཤོག",
+  "A computer browser with the MetaMask wallet, and your phone number. The wallet is where you receive your coins. Bring your ID card to the hospital.":
+    "MetaMask དངུལ་ཁུག་ཡོད་པའི་ གློག་རིག་བརྡ་འཚོལ་ཆས་དང་ ཁྱོད་ཀྱི་བརྒྱུད་འཕྲིན་ཨང་དགོ ཁྱོད་ལུ་ ThraCoin དངུལ་ཁུག་དེ་ནང་ཐོབ་འོང་། སྨན་ཁང་ལུ་ ངོ་སྤྲོད་ལག་ཁྱེར་འབག་ཤོག",
   "No. Registering, donating and confirming are free for you. The app pays the network fees.":
     "མེན། ཐོ་བཀོད་འབད་ནི་དང་ ཁྲག་བྱིན་ནི་ ངེས་གཏན་བཟོ་ནི་ཚུ་ ཁྱོད་ལུ་རིན་མེད་ཨིན། ཡོངས་འབྲེལ་གླ་ཚུ་ ཡོངས་འབྲེལ་ས་ཁོངས་འདི་གིས་སྤྲོདཔ་ཨིན།",
   "Pay for medical supplies at the stores on ThraCoin. Coins can’t be sold or sent to other people.":
@@ -248,14 +246,6 @@ export const DZONGKHA: Record<string, string> = {
     "ThraCoin བྱིན་ཡོདཔ་ཚུ་ བརྟག་དཔྱད་འབད་ཚུགསཔ་སྦེ་ blockchain ནང་ཐོ་བཀོད་འབདཝ་ཨིན། དེ་ནང་ དངུལ་ཁུག་གི་ཁ་བྱང་དང་ གྱངས་ཁ་ གང་བྱུང་ཨང་ཚུ་རྐྱངམ་ཅིག་འགྱོཝ་ཨིན།",
   "My blood group is": "ངེའི་ཁྲག་གི་སྡེ་ཚན་འདི་",
 
-  // Health answers without English, at the owner's request. Check these first too.
-  "Can I donate?": "ང་གིས་ ཁྲག་བྱིན་ཚུགས་ག",
-  "You must be 18 or older. Before every donation, hospital staff check your weight, blood pressure and health history, and tell you if you should wait.":
-    "ཁྱོད་ སྐྱེས་ལོ་ 18 ཡང་ན་ དེ་ལས་ལྷག་དགོ ཁྲག་མ་བྱིན་པའི་ཧེ་མ་ཨ་རྟག་ར་ སྨན་ཁང་གི་ལས་བྱེདཔ་གིས་ ཁྱོད་ཀྱི་ལྗིད་ཚད་དང་ ཁྲག་ཤེད་ གཟུགས་ཁམས་ཀྱི་ལོ་རྒྱུས་ བརྟག་དཔྱད་འབད་དེ་ ཁྱོད་སྒུག་དགོཔ་ཨིན་པ་ཅིན་ སླབ་འོང་།",
-  "How often can I donate?": "ང་གིས་ ཁྲག་ཐེངས་ག་དེམ་ཅིག་ བྱིན་ཚུགས།",
-  "Men can donate again after {1} days and women after {2} days. Your page counts the days for you.":
-    "ཕོ་སྐྱེས་ཀྱིས་ ཉིནམ་ {1} གི་ཤུལ་ལས་དང་ ཨམ་སྲུ་གིས་ ཉིནམ་ {2} གི་ཤུལ་ལས་ ལོག་བྱིན་ཚུགས། ཁྱོད་རའི་ཤོག་ལེབ་ཀྱིས་ ཉིནམ་གྱངས་ཁ་རྐྱབ་འོང་།",
-
   // Register and contact, longer texts
   "One donation can help more than one person.": "ཁྲག་ཐེངས་གཅིག་བྱིན་མི་གིས་ མི་གཅིག་ལས་ལྷག་སྟེ་ལུ་ཕན་ཐོགས་ཚུགས།",
   "Connect your wallet and fill in your details.": "དངུལ་ཁུག་མཐུད་དེ་ ཁྱོད་རའི་རྒྱས་བཤད་བཙུགས།",
@@ -265,8 +255,8 @@ export const DZONGKHA: Record<string, string> = {
     "ཁྱོད་ལུ་ ThraCoin དངུལ་ཁུག་ནང་ཐོབ་འོང་། མཐུད་ནི་ལུ་རིན་མེད། ཐེངས་གཅིག་མཐུད་དེ་ དེའི་ཤུལ་ལས་ ག་ར་ཡོངས་འབྲེལ་ས་ཁོངས་འདི་ནང་ ངེས་གཏན་བཟོཝ་ཨིན།",
   "No wallet yet?": "ད་ལྟོ་དངུལ་ཁུག་མེད་ག",
   "Get MetaMask": "MetaMask ལེན།",
-  "It is a free browser extension, or an app on your phone. Then come back and reload this page.":
-    "འདི་ བརྡ་འཚོལ་ཆས་ཀྱི་ རིན་མེད་ཁ་སྐོང་ ཡང་ན་ འགྲུལ་འཕྲིན་གྱི་གློག་རིམ་ཅིག་ཨིན། དེའི་ཤུལ་ལས་ ལོག་འོངས་ཏེ་ ཤོག་ལེབ་འདི་སླར་མངོན་འབད།",
+  "It is a free browser extension. Then come back and reload this page.":
+    "འདི་ བརྡ་འཚོལ་ཆས་ཀྱི་ རིན་མེད་ཁ་སྐོང་ཅིག་ཨིན། དེའི་ཤུལ་ལས་ ལོག་འོངས་ཏེ་ ཤོག་ལེབ་འདི་སླར་མངོན་འབད།",
   "This wallet belongs to an organization. To donate, connect a personal wallet.":
     "དངུལ་ཁུག་འདི་ ལས་ཚོགས་ཅིག་གི་ཨིན། ཁྲག་བྱིན་ནི་ལུ་ རང་སོའི་དངུལ་ཁུག་མཐུད།",
   "Only the hospital you choose sees them.": "ཁྱོད་ཀྱིས་གདམ་པའི་སྨན་ཁང་གིས་རྐྱངམ་ཅིག་ མཐོངམ་ཨིན།",
@@ -356,8 +346,8 @@ export const DZONGKHA: Record<string, string> = {
 
 /** Consent, health and emergency texts. The website shows the English below each of them. */
 export const DZONGKHA_SAFETY: Record<string, string> = {
-  "The Dzongkha text has not been checked by a fluent speaker yet. Where the English is shown too, the English counts.":
-    "རྫོང་ཁ་འདི་ རྫོང་ཁ་ལེགས་ཤོམ་ཤེས་མི་ཅིག་གིས་ ད་ཚུན་བརྟག་དཔྱད་འབད་མ་ཡོད། ཨིང་སྐད་ཡང་ཡོད་མི་ནང་ ཨིང་སྐད་འདི་ ངེས་བདེན་སྦེ་བརྩིས།",
+  "The Dzongkha text has not been checked by a fluent speaker yet. Consent and health information also shows the English text, which is the one that counts.":
+    "རྫོང་ཁ་འདི་ རྫོང་ཁ་ལེགས་ཤོམ་ཤེས་མི་ཅིག་གིས་ ད་ཚུན་བརྟག་དཔྱད་འབད་མ་ཡོད། ཁས་ལེན་དང་གཟུགས་ཁམས་ཀྱི་བརྡ་དོན་ལུ་ ཨིང་སྐད་ཡང་ཡོད། ཨིང་སྐད་འདི་ ངེས་བདེན་སྦེ་བརྩིས།",
   "Not for emergencies. If someone needs blood urgently, call a hospital.":
     "འདི་ གློ་བུར་གྱི་དོན་ལུ་མེན། མི་ཅིག་ལུ་ ཁྲག་འཕྲལ་ལས་དགོ་པ་ཅིན་ སྨན་ཁང་ལུ་བརྒྱུད་འཕྲིན་གཏང་།",
   "Is it urgent?": "འཕྲལ་མགྱོགས་ཨིན་ན།",
@@ -365,6 +355,12 @@ export const DZONGKHA_SAFETY: Record<string, string> = {
     "འདི་ གློ་བུར་གྱི་དོན་ལུ་མེན། མི་ཅིག་ལུ་ ཁྲག་འཕྲལ་ལས་དགོ་པ་ཅིན་ སྨན་ཁང་ལུ་བརྒྱུད་འཕྲིན་གཏང་།",
 
   // Who can donate, and when
+  "Can I donate?": "ང་གིས་ ཁྲག་བྱིན་ཚུགས་ག",
+  "You must be 18 or older. Before every donation, hospital staff check your weight, blood pressure and health history, and tell you if you should wait.":
+    "ཁྱོད་ སྐྱེས་ལོ་ 18 ཡང་ན་ དེ་ལས་ལྷག་དགོ ཁྲག་མ་བྱིན་པའི་ཧེ་མ་ཨ་རྟག་ར་ སྨན་ཁང་གི་ལས་བྱེདཔ་གིས་ ཁྱོད་ཀྱི་ལྗིད་ཚད་དང་ ཁྲག་ཤེད་ གཟུགས་ཁམས་ཀྱི་ལོ་རྒྱུས་ བརྟག་དཔྱད་འབད་དེ་ ཁྱོད་སྒུག་དགོཔ་ཨིན་པ་ཅིན་ སླབ་འོང་།",
+  "How often can I donate?": "ང་གིས་ ཁྲག་ཐེངས་ག་དེམ་ཅིག་ བྱིན་ཚུགས།",
+  "Men can donate again after {1} days and women after {2} days. Your page counts the days for you.":
+    "ཕོ་སྐྱེས་ཀྱིས་ ཉིནམ་ {1} གི་ཤུལ་ལས་དང་ ཨམ་སྲུ་གིས་ ཉིནམ་ {2} གི་ཤུལ་ལས་ ལོག་བྱིན་ཚུགས། ཁྱོད་རའི་ཤོག་ལེབ་ཀྱིས་ ཉིནམ་གྱངས་ཁ་རྐྱབ་འོང་།",
   "You can help everyone": "ཁྱོད་ཀྱིས་ མི་ག་ར་ལུ་ གྲོགས་རམ་འབད་ཚུགས།",
   "You can help {1} of 8 blood groups": "ཁྱོད་ཀྱིས་ ཁྲག་གི་སྡེ་ཚན་ 8 ལས་ {1} ལུ་ གྲོགས་རམ་འབད་ཚུགས།",
   "For red cells only. The hospital always tests and matches the blood first.":
