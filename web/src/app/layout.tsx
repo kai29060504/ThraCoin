@@ -46,9 +46,9 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
             </PublicOnly>
           )}
           <header className="sticky top-0 z-30 border-b border-stone-200 bg-white">
-            <nav className="mx-auto flex min-h-16 max-w-6xl items-center gap-x-2 sm:gap-x-5 px-4 py-2 text-sm">
+            <nav className="mx-auto flex min-h-16 max-w-6xl items-center gap-x-1 px-4 py-2 text-sm sm:gap-x-5">
               <Link href="/" className="flex items-center gap-2 text-lg font-semibold tracking-tight">
-                <Logo /> ThraCoin
+                <Logo /> <span className="max-[359px]:sr-only">ThraCoin</span>
               </Link>
               <PublicOnly>
                 <SiteMenu />
@@ -119,7 +119,7 @@ function FooterLinks({ title, links, t }: { title: string; links: [string, strin
 
 async function Account() {
   const wallet = await signedInWallet();
-  if (!wallet) return <ConnectWallet />;
+  if (!wallet) return <ConnectWallet compact />;
   return (
     <div className="flex items-center gap-1 sm:gap-3">
       <span className="hidden items-center gap-2 rounded-full bg-stone-100 px-3 py-1.5 tabular-nums sm:flex">

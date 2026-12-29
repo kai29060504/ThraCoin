@@ -46,7 +46,7 @@ export function FilterGrid({ items, switchLabel }: { items: FilterItem[]; switch
           }}
           placeholder={t("Search items")}
           aria-label={t("Search items")}
-          className="w-full rounded-xl border border-stone-300 px-4 py-2.5 text-base sm:w-60 sm:text-sm"
+          className="w-full rounded-xl border border-stone-300 px-4 py-2.5 text-[1rem] sm:w-60 sm:text-sm"
         />
         <div className="flex flex-wrap gap-2">
           {categories.map((name) => (

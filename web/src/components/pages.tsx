@@ -90,8 +90,10 @@ function showTop(element: HTMLElement | null) {
 
 function Rows({ headings, footer, children }: { headings: string[]; footer?: ReactNode; children: ReactNode }) {
   const t = useTranslator();
+  // On phones a row is shown as a list. Tables with a total are for comparing, so they scroll instead.
+  const labels = Object.fromEntries(headings.map((heading, i) => [`--h${i + 1}`, JSON.stringify(heading && t(heading))]));
   return (
-    <div className="overflow-x-auto">
+    <div className={`overflow-x-auto ${footer ? "" : "stack"}`} style={labels}>
       <table className="w-full text-left text-sm [&_td]:py-3 [&_td]:pr-4 [&_th]:py-3 [&_th]:pr-4">
         <thead className="text-stone-600">
           <tr>

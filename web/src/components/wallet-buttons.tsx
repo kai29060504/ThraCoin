@@ -10,7 +10,7 @@ import { buttonStyle } from "@/components/ui";
 import { connect, createKey, deletePass, savePass, signSession, walletAppLink, WalletError } from "@/lib/wallet";
 
 /** The only place that opens the wallet app. */
-export function ConnectWallet() {
+export function ConnectWallet({ compact = false }: { compact?: boolean }) {
   const router = useRouter();
   const t = useTranslator();
   const { toast } = useFeedback();
@@ -44,7 +44,7 @@ export function ConnectWallet() {
   }
 
   return (
-    <button type="button" onClick={signIn} disabled={busy} className={buttonStyle}>
+    <button type="button" onClick={signIn} disabled={busy} className={`${buttonStyle} ${compact ? "whitespace-nowrap max-sm:px-3! max-sm:py-2!" : ""}`}>
       {busy && <Spinner />}
       {t(busy ? "Check your wallet…" : "Connect wallet")}
     </button>

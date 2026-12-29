@@ -88,7 +88,7 @@ const QUESTIONS: [string, string][] = [
 const band = "mx-[calc(50%-50vw)] px-[max(1rem,calc(50vw-36rem+1rem))]";
 const heading = "text-3xl font-semibold tracking-tight text-balance sm:text-4xl";
 const donateButton =
-  "inline-block rounded-xl bg-coin px-7 py-3.5 text-lg font-semibold text-blood-950 transition hover:bg-white active:scale-[0.98]";
+  "inline-block rounded-xl bg-coin px-6 py-3 text-lg sm:px-7 sm:py-3.5 font-semibold text-blood-950 transition hover:bg-white active:scale-[0.98]";
 
 export default async function Home() {
   const t = await getTranslator();
@@ -96,7 +96,7 @@ export default async function Home() {
     <>
       <section className={`${band} -mt-8 overflow-hidden bg-blood-700 text-white`}>
         <div className="grid grid-cols-1 items-center gap-4 lg:grid-cols-2">
-          <div className="grid justify-items-start gap-6 pt-14 lg:py-24">
+          <div className="grid justify-items-start gap-5 pt-10 sm:gap-6 sm:pt-14 lg:py-24">
             <h1 className="text-5xl leading-[1.05] font-semibold tracking-tight text-balance sm:text-6xl">
               {t("Help someone get the blood they need")}
             </h1>
@@ -105,7 +105,7 @@ export default async function Home() {
             </p>
             <div className="flex flex-wrap items-center gap-3">
               <Link href="/donate" className={donateButton}>{t("Donate now")}</Link>
-              <Link href="#how" className="rounded-xl px-5 py-3.5 font-semibold ring-1 ring-white/40 transition hover:bg-white/10">
+              <Link href="#how" className="rounded-xl px-5 py-3 font-semibold sm:py-3.5 ring-1 ring-white/40 transition hover:bg-white/10">
                 {t("How it works")}
               </Link>
             </div>
@@ -122,15 +122,15 @@ export default async function Home() {
         <h2 className={heading}>{t("How it works")}</h2>
         <ol className="mt-10 grid gap-x-8 sm:grid-cols-2 sm:gap-y-10 lg:grid-cols-4">
           {STEPS.map(([icon, title, text], i) => (
-            <li key={title} className="relative flex gap-5 pb-8 last:pb-0 sm:block sm:pb-0">
+            <li key={title} className="relative flex gap-4 pb-8 last:pb-0 sm:block sm:pb-0">
               {/* The line to the next step: down on phones, across on large screens. */}
               {i < STEPS.length - 1 && (
                 <span
                   aria-hidden="true"
-                  className="absolute top-14 bottom-0 left-7 w-px bg-blood-200 sm:hidden lg:top-7 lg:right-[-1.25rem] lg:bottom-auto lg:left-[4.25rem] lg:block lg:h-px lg:w-auto"
+                  className="absolute top-11 bottom-0 left-[1.375rem] w-px bg-blood-200 sm:hidden lg:top-7 lg:right-[-1.25rem] lg:bottom-auto lg:left-[4.25rem] lg:block lg:h-px lg:w-auto"
                 />
               )}
-              <span className="grid size-14 shrink-0 place-items-center rounded-full bg-blood-700 text-white">
+              <span className="grid size-11 shrink-0 place-items-center sm:size-14 rounded-full bg-blood-700 text-white">
                 <Icon name={icon} />
               </span>
               <div className="sm:mt-5">
@@ -257,7 +257,7 @@ async function Totals() {
 /** A drop of blood holding the ThraCoin logo. */
 function Drop() {
   return (
-    <svg viewBox="0 0 480 440" aria-hidden="true" className="mx-auto w-full max-w-lg self-end">
+    <svg viewBox="0 0 480 440" aria-hidden="true" className="mx-auto w-full max-w-72 self-end sm:max-w-lg">
       <defs>
         <clipPath id="drop">
           <path d="M240 20S96 178 96 280a144 144 0 0 0 288 0C384 178 240 20 240 20Z" />
